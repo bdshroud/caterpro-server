@@ -35,7 +35,7 @@ Production REST API, authentication server, payment gateway verifier, analytics 
 ## Installation
 
 ```bash
-git clone <YOUR_SERVER_REPO_URL>
+git clone https://github.com/bdshroud/caterpro-server.git
 cd caterpro-server
 npm install
 cp .env.example .env
@@ -190,8 +190,8 @@ DEMO_USER_PASSWORD="YourDemoPassword123" npm run seed
 ## Repository & Live URLs
 
 - **Live Website URL**: `<ADD_VERCEL_URL_AFTER_DEPLOYMENT>`
-- **Server Repository URL**: `<ADD_SERVER_GITHUB_REPO_URL>`
-- **Client Repository URL**: `<ADD_CLIENT_GITHUB_REPO_URL>`
+- **Server Repository URL**: https://github.com/bdshroud/caterpro-server
+- **Client Repository URL**: https://github.com/bdshroud/caterpro-client
 
 ## Screenshots
 
