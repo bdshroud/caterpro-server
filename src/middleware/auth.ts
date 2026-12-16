@@ -1,0 +1,147 @@
+import type { NextFunction, Request, Response } from "express";
+import { verifyBetterAuthJwt } from "../services/jwtVerifier.js";
+import { UserModel } from "../modules/users/user.model.js";
+import { ManagerProfileModel } from "../modules/managers/manager.model.js";
+import type { UserRole } from "../types/auth.types.js";
+import { ForbiddenError, UnauthorizedError } from "../utils/errors.js";
+
+function extractBearerToken(req: Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (!authHeader) return null;
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  return match ? match[1].trim() : null;
+}
+
+export async function requireAuth(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const token = extractBearerToken(req);
+    if (!token) {
+      throw new UnauthorizedError("Authentication token is required");
+    }
+
+    const payload = await verifyBetterAuthJwt(token);
+    const user = await UserModel.findById(payload.sub).lean();
+
+    if (!user) {
+      throw new UnauthorizedError("Authenticated user account no longer exists");
+    }
+
+    if (user.accountStatus === "Suspended") {
+      throw new ForbiddenError("Your account is suspended. Contact an administrator.");
+    }
+
+    req.user = {
+      id: String(user._id),
+      name: user.name,
+      email: user.email,
+      image: user.image ?? null,
+      phone: user.phone ?? null,
+      role: user.role,
+      accountStatus: user.accountStatus,
+    };
+
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function optionalAuth(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
+  const token = extractBearerToken(req);
+  if (!token) {
+    next();
+    return;
+  }
+
+  try {
+    const payload = await verifyBetterAuthJwt(token);
+    const user = await UserModel.findById(payload.sub).lean();
+    if (user && user.accountStatus === "Active") {
+      req.user = {
+        id: String(user._id),
+        name: user.name,
+        email: user.email,
+        image: user.image ?? null,
+        phone: user.phone ?? null,
+        role: user.role,
+        accountStatus: user.accountStatus,
+      };
+    }
+  } catch {
+    // Guest fallback on optional endpoints when token is stale/absent
+  }
+  next();
+}
+
+export function requireRoles(...allowedRoles: UserRole[]) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.user) {
+      next(new UnauthorizedError("Authentication required"));
+      return;
+    }
+
+    if (!allowedRoles.includes(req.user.role)) {
+      next(
+        new ForbiddenError(
+          `Access restricted to: ${allowedRoles.join(", ")}`
+        )
+      );
+      return;
+    }
+
+    next();
+  };
+}
+
+export async function requireActiveManager(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.user) {
+      throw new UnauthorizedError("Authentication required");
+    }
+
+    if (req.user.role !== "manager") {
+      throw new ForbiddenError("Manager role is required");
+    }
+
+    const profile = await ManagerProfileModel.findOne({ user: req.user.id }).lean();
+    if (!profile) {
+      throw new ForbiddenError("Manager business profile not found");
+    }
+
+    if (profile.approvalStatus !== "Approved") {
+      throw new ForbiddenError(
+        `Your manager application status is ${profile.approvalStatus}. Admin approval is required.`
+      );
+    }
+
+    if (!profile.activeStatus) {
+      throw new ForbiddenError(
+        "Your manager account is currently deactivated. Contact an administrator."
+      );
+    }
+
+    req.managerProfile = {
+      id: String(profile._id),
+      user: String(profile.user),
+      businessName: profile.businessName,
+      approvalStatus: profile.approvalStatus,
+      activeStatus: profile.activeStatus,
+    };
+
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
