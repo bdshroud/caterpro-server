@@ -9,6 +9,7 @@ export interface IUser extends Document {
   phone?: string | null;
   role: UserRole;
   accountStatus: AccountStatus;
+  wishlist: mongoose.Types.ObjectId[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -51,6 +52,11 @@ const userSchema = new Schema<IUser>(
       enum: ["Active", "Suspended"],
       default: "Active",
       required: true,
+    },
+    wishlist: {
+      type: [Schema.Types.ObjectId],
+      ref: "CateringPackage",
+      default: [],
     },
   },
   {

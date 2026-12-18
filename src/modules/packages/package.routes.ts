@@ -26,7 +26,7 @@ const router = Router();
 
 const menuItemSchema = z.object({
   name: z.string().trim().min(2).max(120),
-  image: z.string().trim().min(1, "Menu item image is required").max(500),
+  image: z.string().trim().max(500).optional().or(z.literal("")).default(""),
   description: z.string().trim().min(5).max(500),
   foodCategory: z.string().trim().min(2).max(60),
   additionalInfo: z.string().trim().max(300).optional().default(""),

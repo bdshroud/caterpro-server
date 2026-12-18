@@ -8,6 +8,7 @@ import { sendSuccess } from "../../utils/response.js";
 import { escapeRegex } from "../../utils/slugify.js";
 import { BookingModel } from "../bookings/booking.model.js";
 import { ManagerProfileModel } from "../managers/manager.model.js";
+import { CateringPackageModel } from "../packages/package.model.js";
 import { UserModel } from "./user.model.js";
 
 const router = Router();
@@ -63,6 +64,7 @@ router.get(
           phone: user.phone ?? null,
           role: user.role,
           accountStatus: user.accountStatus,
+          wishlist: (user.wishlist || []).map((id) => String(id)),
           createdAt: user.createdAt,
         },
         managerProfile: managerProfile ?? null,
@@ -107,6 +109,81 @@ router.patch(
         accountStatus: user.accountStatus,
       },
       "Profile updated successfully"
+    );
+  })
+);
+
+router.get(
+  "/me/wishlist",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const user = await UserModel.findById(req.user!.id)
+      .select("wishlist")
+      .lean();
+    if (!user) {
+      throw new NotFoundError("User not found");
+    }
+    const wishlistIds = user.wishlist || [];
+    const packages =
+      wishlistIds.length > 0
+        ? await CateringPackageModel.find({
+            _id: { $in: wishlistIds },
+            publishedStatus: true,
+            isArchived: false,
+          })
+            .populate("category", "name slug image")
+            .populate("managerProfile", "businessName businessImage address")
+            .lean()
+        : [];
+    return sendSuccess(res, packages, "Saved catering packages retrieved");
+  })
+);
+
+router.post(
+  "/me/wishlist/:packageId",
+  requireAuth,
+  validateRequest({
+    params: z.object({
+      packageId: z
+        .string()
+        .regex(/^[a-fA-F0-9]{24}$/, "Invalid package ID"),
+    }),
+  }),
+  asyncHandler(async (req, res) => {
+    const { packageId } = req.validatedParams as { packageId: string };
+    const pkgExists = await CateringPackageModel.exists({
+      _id: packageId,
+      isArchived: false,
+    });
+    if (!pkgExists) {
+      throw new NotFoundError("Catering package not found");
+    }
+
+    const user = await UserModel.findById(req.user!.id);
+    if (!user) {
+      throw new NotFoundError("User not found");
+    }
+
+    const existingIdx = (user.wishlist || []).findIndex(
+      (id) => String(id) === packageId
+    );
+    let saved: boolean;
+    if (existingIdx >= 0) {
+      user.wishlist.splice(existingIdx, 1);
+      saved = false;
+    } else {
+      user.wishlist.push(packageId as never);
+      saved = true;
+    }
+    await user.save();
+
+    return sendSuccess(
+      res,
+      {
+        saved,
+        wishlist: user.wishlist.map((id) => String(id)),
+      },
+      saved ? "Package saved to wishlist" : "Package removed from wishlist"
     );
   })
 );
@@ -190,6 +267,7 @@ router.get(
           phone: user.phone ?? null,
           role: user.role,
           accountStatus: user.accountStatus,
+          wishlist: (user.wishlist || []).map((id) => String(id)),
           createdAt: user.createdAt,
         },
         managerProfile: managerProfile ?? null,

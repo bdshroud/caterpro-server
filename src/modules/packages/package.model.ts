@@ -40,7 +40,7 @@ export const menuItemSchema = new Schema<IMenuItem>(
     },
     image: {
       type: String,
-      required: true,
+      default: "",
       trim: true,
     },
     description: {
