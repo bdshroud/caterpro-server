@@ -122,6 +122,8 @@ DEMO_USER_PASSWORD="YourDemoPassword123" npm run seed
 ### Users (`/api/users`)
 - `GET /api/users/me` *(Auth)* — Current user + manager profile
 - `PATCH /api/users/me` *(Auth)* — Update personal `name`, `phone`, `image`
+- `GET /api/users/me/wishlist` *(Auth)* — Get saved wishlist catering packages
+- `POST /api/users/me/wishlist/:packageId` *(Auth)* — Toggle package in user wishlist
 - `GET /api/users` *(Admin)* — Search/filter users (`search`, `role`, `accountStatus`, `page`, `limit`)
 - `GET /api/users/:id` *(Admin)* — Inspect user profile & booking count
 - `PATCH /api/users/:id/role` *(Admin)* — Update user `role` or `accountStatus`
@@ -131,6 +133,7 @@ DEMO_USER_PASSWORD="YourDemoPassword123" npm run seed
 - `GET /api/managers/me` *(Auth)* — View own manager application/profile
 - `PATCH /api/managers/me` *(Active Manager)* — Update business & personal details
 - `GET /api/managers` *(Admin)* — List managers with package/booking counts
+- `POST /api/managers/admin` *(Admin)* — Directly create or authorize a Catering Manager account
 - `GET /api/managers/:id` *(Admin)* — Inspect manager profile, packages & bookings
 - `PATCH /api/managers/:id/approval` *(Admin)* — Approve or reject manager application
 - `PATCH /api/managers/:id/status` *(Admin)* — Activate or deactivate approved manager
@@ -159,6 +162,7 @@ DEMO_USER_PASSWORD="YourDemoPassword123" npm run seed
 - `PATCH /api/bookings/:id/cancel` *(Customer Owner)* — Cancel `Pending` booking only
 - `PATCH /api/bookings/:id/decision` *(Assigned Manager)* — Accept (`Confirmed`) or `Rejected`
 - `PATCH /api/bookings/:id/status` *(Assigned Manager)* — Advance `Confirmed -> Preparation -> In Progress -> Completed`
+- `PATCH /api/bookings/:id/admin-moderate` *(Admin)* — Flag issues, save compliance notes, or cancel unpaid fraudulent bookings
 
 ### Payments (`/api/payments`)
 - `POST /api/payments/initiate` *(Customer Owner)* — Create SSLCommerz session for `Completed` unpaid booking

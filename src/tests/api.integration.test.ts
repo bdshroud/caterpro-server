@@ -799,5 +799,87 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
       const notifCount = await NotificationModel.countDocuments({});
       expect(notifCount).toBeGreaterThan(0);
     });
+
+    it("supports optional menu item images, admin manager provisioning, booking moderation, wishlist, and awaiting-payment reporting", async () => {
+      // Optional menu item image
+      const optImgPkg = await request(app)
+        .post("/api/packages")
+        .set("Authorization", `Bearer ${manager2.jwt}`)
+        .send({
+          packageName: "Minimalist Evening Hi-Tea",
+          description:
+            "Curated afternoon savory & sweet platter without individual item images.",
+          category: categoryCorporateId,
+          packageImages: ["/images/catering/dessert-spread.jpg"],
+          pricePerPerson: 320,
+          minimumGuests: 30,
+          includedMenuItems: [
+            {
+              name: "Assorted Savory Puffs",
+              image: "",
+              description: "Warm flaky pastries with spiced chicken filling.",
+              foodCategory: "Appetizer",
+            },
+          ],
+        });
+      expect(optImgPkg.status).toBe(201);
+      const optPkgId = optImgPkg.body.data._id as string;
+
+      // Customer wishlist toggle + read
+      const wishAdd = await request(app)
+        .post(`/api/users/me/wishlist/${optPkgId}`)
+        .set("Authorization", `Bearer ${customer1.jwt}`);
+      expect(wishAdd.status).toBe(200);
+      expect(wishAdd.body.data.saved).toBe(true);
+
+      const wishList = await request(app)
+        .get("/api/users/me/wishlist")
+        .set("Authorization", `Bearer ${customer1.jwt}`);
+      expect(wishList.status).toBe(200);
+      expect(wishList.body.data).toHaveLength(1);
+      expect(wishList.body.data[0]._id).toBe(optPkgId);
+
+      // Admin directly creates & authorizes a Catering Manager
+      const adminCreateMgr = await request(app)
+        .post("/api/managers/admin")
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({
+          email: "direct.manager@caterpro.test",
+          name: "Direct Chef",
+          password: "StrongPass!123",
+          businessName: "Direct Heritage Catering",
+          businessDescription:
+            "Directly authorized partner catering kitchen for executive & royal banquets.",
+          contactNumber: "+8801744444444",
+          address: "Dhanmondi 27, Dhaka",
+        });
+      expect(adminCreateMgr.status).toBe(201);
+      expect(adminCreateMgr.body.data.approvalStatus).toBe("Approved");
+      expect(adminCreateMgr.body.data.activeStatus).toBe(true);
+
+      // Admin booking moderation & RBAC protection
+      const nonAdminMod = await request(app)
+        .patch(`/api/bookings/${booking1Id}/admin-moderate`)
+        .set("Authorization", `Bearer ${customer1.jwt}`)
+        .send({ isFlagged: true });
+      expect(nonAdminMod.status).toBe(403);
+
+      const adminMod = await request(app)
+        .patch(`/api/bookings/${booking1Id}/admin-moderate`)
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({
+          isFlagged: true,
+          adminNotes: "Flagged for audit verification",
+        });
+      expect(adminMod.status).toBe(200);
+      expect(adminMod.body.data.isFlagged).toBe(true);
+
+      // Admin transactions response includes awaitingPaymentBookings
+      const adminTx = await request(app)
+        .get("/api/payments/admin")
+        .set("Authorization", `Bearer ${adminAgent.jwt}`);
+      expect(adminTx.status).toBe(200);
+      expect(Array.isArray(adminTx.body.data.awaitingPaymentBookings)).toBe(true);
+    });
   });
 });
