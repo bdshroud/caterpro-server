@@ -89,7 +89,7 @@ npm test
 
 ## Admin Bootstrap Procedure
 
-There is **no public admin registration**. Configure `ADMIN_EMAIL` and `ADMIN_PASSWORD` in your server environment variables (never commit real passwords). On startup (or via `npm run seed:admin`), `bootstrapAdmin()` creates the account using Better Auth's password hashing API if absent and assigns `role: "admin"` directly in MongoDB.
+There is **no public admin registration**. Configure `ADMIN_EMAIL` and `ADMIN_PASSWORD` in your server environment variables (never commit real passwords). On startup (or via `npm run seed:admin`), `bootstrapAdmin()` creates the account using Better Auth's password hashing API if absent and assigns `role: "admin"` with `isMasterAdmin: true` directly in MongoDB. The **Master Admin** cannot be demoted or suspended and is the sole role authorized to appoint or demote other `admin` accounts.
 
 To seed demonstration categories, managers, and sample packages in non-production environments:
 ```bash
@@ -126,7 +126,8 @@ DEMO_USER_PASSWORD="YourDemoPassword123" npm run seed
 - `POST /api/users/me/wishlist/:packageId` *(Auth)* — Toggle package in user wishlist
 - `GET /api/users` *(Admin)* — Search/filter users (`search`, `role`, `accountStatus`, `page`, `limit`)
 - `GET /api/users/:id` *(Admin)* — Inspect user profile & booking count
-- `PATCH /api/users/:id/role` *(Admin)* — Update user `role` or `accountStatus`
+- `POST /api/users/admin` *(Master Admin)* — Directly provision or promote an Administrator account (`isMasterAdmin: false`)
+- `PATCH /api/users/:id/role` *(Admin; Master Admin required for `admin` governance)* — Update user `role` or `accountStatus` (Master Admin protected from demotion/suspension)
 
 ### Managers (`/api/managers`)
 - `POST /api/managers/apply` *(Auth)* — Submit Catering Partner application

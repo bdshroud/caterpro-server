@@ -41,6 +41,7 @@ export async function requireAuth(
       image: user.image ?? null,
       phone: user.phone ?? null,
       role: user.role,
+      isMasterAdmin: Boolean(user.isMasterAdmin),
       accountStatus: user.accountStatus,
     };
 
@@ -72,6 +73,7 @@ export async function optionalAuth(
         image: user.image ?? null,
         phone: user.phone ?? null,
         role: user.role,
+        isMasterAdmin: Boolean(user.isMasterAdmin),
         accountStatus: user.accountStatus,
       };
     }
@@ -99,6 +101,28 @@ export function requireRoles(...allowedRoles: UserRole[]) {
 
     next();
   };
+}
+
+export function requireMasterAdmin(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): void {
+  if (!req.user) {
+    next(new UnauthorizedError("Authentication required"));
+    return;
+  }
+
+  if (req.user.role !== "admin" || !req.user.isMasterAdmin) {
+    next(
+      new ForbiddenError(
+        "Master Administrator privileges are required for this operation"
+      )
+    );
+    return;
+  }
+
+  next();
 }
 
 export async function requireActiveManager(

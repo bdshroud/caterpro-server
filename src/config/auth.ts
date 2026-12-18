@@ -43,6 +43,13 @@ function createAuthInstance(db: Db, client: MongoClient) {
           input: false,
           returned: true,
         },
+        isMasterAdmin: {
+          type: "boolean",
+          required: false,
+          defaultValue: false,
+          input: false,
+          returned: true,
+        },
         phone: {
           type: "string",
           required: false,
@@ -66,6 +73,7 @@ function createAuthInstance(db: Db, client: MongoClient) {
               data: {
                 ...user,
                 role: "customer",
+                isMasterAdmin: false,
                 accountStatus: "Active",
               },
             };
@@ -106,6 +114,9 @@ function createAuthInstance(db: Db, client: MongoClient) {
             email: user.email,
             name: user.name,
             role: (user as Record<string, unknown>).role ?? "customer",
+            isMasterAdmin: Boolean(
+              (user as Record<string, unknown>).isMasterAdmin
+            ),
           }),
         },
       }),

@@ -28,11 +28,14 @@ export async function bootstrapAdmin(): Promise<void> {
     {
       $set: {
         role: "admin",
+        isMasterAdmin: true,
         accountStatus: "Active",
         emailVerified: true,
       },
     }
   );
 
-  console.info(`[Bootstrap] Admin account verified for ${normalizedEmail}`);
+  console.info(
+    `[Bootstrap] Master Admin account verified for ${normalizedEmail}`
+  );
 }

@@ -8,6 +8,7 @@ export interface AuthenticatedUser {
   image?: string | null;
   phone?: string | null;
   role: UserRole;
+  isMasterAdmin?: boolean;
   accountStatus: AccountStatus;
 }
 

@@ -1,13 +1,23 @@
 import { Router } from "express";
 import { z } from "zod";
-import { requireAuth, requireRoles } from "../../middleware/auth.js";
+import {
+  requireAuth,
+  requireMasterAdmin,
+  requireRoles,
+} from "../../middleware/auth.js";
 import { validateRequest } from "../../middleware/validate.js";
+import { getAuth } from "../../config/auth.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
-import { BadRequestError, NotFoundError } from "../../utils/errors.js";
+import {
+  BadRequestError,
+  ForbiddenError,
+  NotFoundError,
+} from "../../utils/errors.js";
 import { sendSuccess } from "../../utils/response.js";
 import { escapeRegex } from "../../utils/slugify.js";
 import { BookingModel } from "../bookings/booking.model.js";
 import { ManagerProfileModel } from "../managers/manager.model.js";
+import { createNotification } from "../notifications/notification.service.js";
 import { CateringPackageModel } from "../packages/package.model.js";
 import { UserModel } from "./user.model.js";
 
@@ -40,6 +50,22 @@ const adminUpdateUserSchema = z
     message: "Provide at least role or accountStatus to update",
   });
 
+const masterCreateAdminSchema = z.object({
+  email: z.string().trim().email("Valid email address is required"),
+  name: z
+    .string()
+    .trim()
+    .min(2, "Full name must be at least 2 characters")
+    .max(100)
+    .optional(),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(128)
+    .optional(),
+  phone: z.string().trim().min(6).max(30).optional().or(z.literal("")),
+});
+
 router.get(
   "/me",
   requireAuth,
@@ -63,6 +89,7 @@ router.get(
           image: user.image ?? null,
           phone: user.phone ?? null,
           role: user.role,
+          isMasterAdmin: Boolean(user.isMasterAdmin),
           accountStatus: user.accountStatus,
           wishlist: (user.wishlist || []).map((id) => String(id)),
           createdAt: user.createdAt,
@@ -106,6 +133,7 @@ router.patch(
         image: user.image ?? null,
         phone: user.phone ?? null,
         role: user.role,
+        isMasterAdmin: Boolean(user.isMasterAdmin),
         accountStatus: user.accountStatus,
       },
       "Profile updated successfully"
@@ -223,6 +251,7 @@ router.get(
         image: u.image ?? null,
         phone: u.phone ?? null,
         role: u.role,
+        isMasterAdmin: Boolean(u.isMasterAdmin),
         accountStatus: u.accountStatus,
         createdAt: u.createdAt,
       })),
@@ -266,6 +295,7 @@ router.get(
           image: user.image ?? null,
           phone: user.phone ?? null,
           role: user.role,
+          isMasterAdmin: Boolean(user.isMasterAdmin),
           accountStatus: user.accountStatus,
           wishlist: (user.wishlist || []).map((id) => String(id)),
           createdAt: user.createdAt,
@@ -301,6 +331,27 @@ router.patch(
       throw new NotFoundError("User not found");
     }
 
+    if (user.isMasterAdmin) {
+      if (body.role && body.role !== "admin") {
+        throw new ForbiddenError(
+          "The Master Administrator cannot be demoted from the admin role"
+        );
+      }
+      if (body.accountStatus === "Suspended") {
+        throw new ForbiddenError(
+          "The Master Administrator account cannot be suspended"
+        );
+      }
+    }
+
+    const involvesAdminGovernance =
+      body.role === "admin" || user.role === "admin";
+    if (involvesAdminGovernance && !req.user!.isMasterAdmin) {
+      throw new ForbiddenError(
+        "Only the Master Administrator can appoint, demote, or suspend Admin accounts"
+      );
+    }
+
     if (body.role) user.role = body.role;
     if (body.accountStatus) user.accountStatus = body.accountStatus;
     await user.save();
@@ -332,9 +383,78 @@ router.patch(
         name: user.name,
         email: user.email,
         role: user.role,
+        isMasterAdmin: Boolean(user.isMasterAdmin),
         accountStatus: user.accountStatus,
       },
       "User authorization updated successfully"
+    );
+  })
+);
+
+router.post(
+  "/admin",
+  requireAuth,
+  requireRoles("admin"),
+  requireMasterAdmin,
+  validateRequest({ body: masterCreateAdminSchema }),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof masterCreateAdminSchema>;
+    const email = body.email.toLowerCase().trim();
+
+    let user = await UserModel.findOne({ email });
+    if (!user) {
+      if (!body.name || !body.password) {
+        throw new BadRequestError(
+          "Full name and an initial password (min 8 characters) are required when creating a new administrator account"
+        );
+      }
+      await getAuth().api.signUpEmail({
+        body: {
+          name: body.name,
+          email,
+          password: body.password,
+          ...(body.phone ? { phone: body.phone } : {}),
+        },
+      });
+      user = await UserModel.findOne({ email });
+      if (!user) {
+        throw new BadRequestError("Could not provision administrator account");
+      }
+    } else if (user.isMasterAdmin) {
+      throw new BadRequestError(
+        "This account is already designated as the Master Administrator"
+      );
+    }
+
+    user.role = "admin";
+    user.isMasterAdmin = false;
+    user.accountStatus = "Active";
+    user.emailVerified = true;
+    await user.save();
+
+    await createNotification({
+      userId: user._id,
+      title: "Appointed as Platform Administrator",
+      message:
+        "The Master Administrator has granted Administrator access to your CaterPro account.",
+      notificationType: "SYSTEM",
+    });
+
+    return sendSuccess(
+      res,
+      {
+        id: String(user._id),
+        name: user.name,
+        email: user.email,
+        image: user.image ?? null,
+        phone: user.phone ?? null,
+        role: user.role,
+        isMasterAdmin: Boolean(user.isMasterAdmin),
+        accountStatus: user.accountStatus,
+        createdAt: user.createdAt,
+      },
+      "Administrator account provisioned successfully",
+      201
     );
   })
 );

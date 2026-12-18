@@ -881,5 +881,80 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
       expect(adminTx.status).toBe(200);
       expect(Array.isArray(adminTx.body.data.awaitingPaymentBookings)).toBe(true);
     });
+
+    it("protects Master Admin from demotion/suspension and restricts admin governance to Master Admin", async () => {
+      // Bootstrapped admin holds Master Admin status
+      const meMaster = await request(app)
+        .get("/api/users/me")
+        .set("Authorization", `Bearer ${adminAgent.jwt}`);
+      expect(meMaster.status).toBe(200);
+      expect(meMaster.body.data.user.isMasterAdmin).toBe(true);
+
+      // Public signup escalation with isMasterAdmin=true is blocked
+      const sneak = await signUpAndGetToken(
+        "Regular Customer",
+        "sneak.master@caterpro.test",
+        "Password!123",
+        { isMasterAdmin: true, role: "admin" }
+      );
+      const sneakMe = await request(app)
+        .get("/api/users/me")
+        .set("Authorization", `Bearer ${sneak.jwt}`);
+      expect(sneakMe.status).toBe(200);
+      expect(sneakMe.body.data.user.role).toBe("customer");
+      expect(sneakMe.body.data.user.isMasterAdmin).toBe(false);
+
+      // Master Admin provisions a standard sub-admin
+      const createSubAdmin = await request(app)
+        .post("/api/users/admin")
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({
+          email: "sub.admin@caterpro.test",
+          name: "Operations Admin",
+          password: "SubAdminPass!123",
+        });
+      expect(createSubAdmin.status).toBe(201);
+      expect(createSubAdmin.body.data.role).toBe("admin");
+      expect(createSubAdmin.body.data.isMasterAdmin).toBe(false);
+
+      const subAdmin = await signInAndGetToken(
+        "sub.admin@caterpro.test",
+        "SubAdminPass!123"
+      );
+
+      // Sub-admin CANNOT demote or suspend Master Admin
+      const demoteMaster = await request(app)
+        .patch(`/api/users/${adminAgent.userId}/role`)
+        .set("Authorization", `Bearer ${subAdmin.jwt}`)
+        .send({ role: "customer" });
+      expect(demoteMaster.status).toBe(403);
+
+      const suspendMaster = await request(app)
+        .patch(`/api/users/${adminAgent.userId}/role`)
+        .set("Authorization", `Bearer ${subAdmin.jwt}`)
+        .send({ accountStatus: "Suspended" });
+      expect(suspendMaster.status).toBe(403);
+
+      // Sub-admin CANNOT appoint another admin via POST /api/users/admin or PATCH /:id/role
+      const subCreateAdmin = await request(app)
+        .post("/api/users/admin")
+        .set("Authorization", `Bearer ${subAdmin.jwt}`)
+        .send({ email: "another@caterpro.test", name: "X", password: "Password!123" });
+      expect(subCreateAdmin.status).toBe(403);
+
+      const subPromote = await request(app)
+        .patch(`/api/users/${sneak.userId}/role`)
+        .set("Authorization", `Bearer ${subAdmin.jwt}`)
+        .send({ role: "admin" });
+      expect(subPromote.status).toBe(403);
+
+      // Master Admin CAN demote a standard sub-admin back to customer
+      const masterDemoteSub = await request(app)
+        .patch(`/api/users/${subAdmin.userId}/role`)
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({ role: "customer" });
+      expect(masterDemoteSub.status).toBe(200);
+      expect(masterDemoteSub.body.data.role).toBe("customer");
+    });
   });
 });

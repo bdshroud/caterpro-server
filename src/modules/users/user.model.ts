@@ -8,6 +8,7 @@ export interface IUser extends Document {
   image?: string | null;
   phone?: string | null;
   role: UserRole;
+  isMasterAdmin: boolean;
   accountStatus: AccountStatus;
   wishlist: mongoose.Types.ObjectId[];
   createdAt: Date;
@@ -46,6 +47,10 @@ const userSchema = new Schema<IUser>(
       enum: ["customer", "manager", "admin"],
       default: "customer",
       required: true,
+    },
+    isMasterAdmin: {
+      type: Boolean,
+      default: false,
     },
     accountStatus: {
       type: String,
