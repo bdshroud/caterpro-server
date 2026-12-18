@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { getAuth } from "../../config/auth.js";
 import {
   requireActiveManager,
   requireAuth,
@@ -62,6 +63,17 @@ const approvalSchema = z.object({
 
 const statusSchema = z.object({
   activeStatus: z.boolean(),
+});
+
+const adminCreateOrAuthorizeManagerSchema = z.object({
+  email: z.string().trim().email("Valid email address is required"),
+  name: z.string().trim().min(2).max(100).optional(),
+  password: z.string().min(8).optional(),
+  businessName: z.string().trim().min(2).max(120),
+  businessDescription: z.string().trim().min(20).max(2000),
+  contactNumber: z.string().trim().min(6).max(30),
+  address: z.string().trim().min(5).max(300),
+  businessImage: z.string().trim().max(500).optional().default(""),
 });
 
 router.post(
@@ -244,6 +256,87 @@ router.get(
       total,
       totalPages: Math.ceil(total / limit) || 1,
     });
+  })
+);
+
+router.post(
+  "/admin",
+  requireAuth,
+  requireRoles("admin"),
+  validateRequest({ body: adminCreateOrAuthorizeManagerSchema }),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof adminCreateOrAuthorizeManagerSchema>;
+    const email = body.email.toLowerCase().trim();
+
+    let user = await UserModel.findOne({ email });
+    if (!user) {
+      if (!body.name || !body.password) {
+        throw new BadRequestError(
+          "Full name and an initial password (min 8 characters) are required when creating a new manager account"
+        );
+      }
+      await getAuth().api.signUpEmail({
+        body: {
+          name: body.name,
+          email,
+          password: body.password,
+          phone: body.contactNumber,
+        },
+      });
+      user = await UserModel.findOne({ email });
+      if (!user) {
+        throw new BadRequestError("Could not provision manager user account");
+      }
+    } else if (user.role === "admin") {
+      throw new BadRequestError("Cannot reassign an administrator to manager");
+    }
+
+    user.role = "manager";
+    user.accountStatus = "Active";
+    user.emailVerified = true;
+    await user.save();
+
+    let profile = await ManagerProfileModel.findOne({ user: user._id });
+    if (!profile) {
+      profile = await ManagerProfileModel.create({
+        user: user._id,
+        businessName: body.businessName,
+        businessDescription: body.businessDescription,
+        contactNumber: body.contactNumber,
+        address: body.address,
+        businessImage: body.businessImage,
+        approvalStatus: "Approved",
+        activeStatus: true,
+      });
+    } else {
+      profile.businessName = body.businessName;
+      profile.businessDescription = body.businessDescription;
+      profile.contactNumber = body.contactNumber;
+      profile.address = body.address;
+      if (body.businessImage) profile.businessImage = body.businessImage;
+      profile.approvalStatus = "Approved";
+      profile.activeStatus = true;
+      profile.rejectionReason = "";
+      await profile.save();
+    }
+
+    await createNotification({
+      userId: user._id,
+      title: "Authorized as Catering Manager",
+      message: `An administrator has authorized "${profile.businessName}" on CaterPro. You can now publish catering packages and manage bookings.`,
+      notificationType: "MANAGER_STATUS",
+    });
+
+    const populated = await ManagerProfileModel.findById(profile._id)
+      .populate("user", "name email image phone role accountStatus createdAt")
+      .lean();
+
+    return sendSuccess(
+      res,
+      populated,
+      "Catering manager created and authorized successfully",
+      201
+    );
   })
 );
 

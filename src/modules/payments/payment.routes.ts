@@ -556,7 +556,7 @@ router.get(
     }
 
     const skip = (page - 1) * limit;
-    const [payments, total, stats] = await Promise.all([
+    const [payments, total, stats, awaitingPaymentBookings] = await Promise.all([
       PaymentModel.find(filter)
         .populate("customer", "name email")
         .populate("manager", "name email")
@@ -575,14 +575,29 @@ router.get(
           },
         },
       ]),
+      BookingModel.find({
+        bookingStatus: "Completed",
+        paymentStatus: { $ne: "Paid" },
+      })
+        .populate("customer", "name email phone")
+        .populate("manager", "name email")
+        .sort({ updatedAt: -1 })
+        .limit(50)
+        .lean(),
     ]);
 
-    return sendSuccess(res, { payments, stats }, "Platform transactions retrieved", 200, {
-      page,
-      limit,
-      total,
-      totalPages: Math.ceil(total / limit) || 1,
-    });
+    return sendSuccess(
+      res,
+      { payments, stats, awaitingPaymentBookings },
+      "Platform transactions retrieved",
+      200,
+      {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit) || 1,
+      }
+    );
   })
 );
 

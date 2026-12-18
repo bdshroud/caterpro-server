@@ -46,6 +46,8 @@ export interface IBooking extends Document {
   bookingStatus: BookingStatus;
   paymentStatus: PaymentStatus;
   rejectionReason: string;
+  isFlagged: boolean;
+  adminNotes: string;
   statusHistory: IBookingStatusHistory[];
   createdAt: Date;
   updatedAt: Date;
@@ -175,6 +177,17 @@ const bookingSchema = new Schema<IBooking>(
       default: "",
       trim: true,
       maxlength: 500,
+    },
+    isFlagged: {
+      type: Boolean,
+      default: false,
+      required: true,
+    },
+    adminNotes: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 1000,
     },
     statusHistory: {
       type: [bookingStatusHistorySchema],

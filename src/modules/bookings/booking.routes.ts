@@ -86,6 +86,20 @@ const eventProgressSchema = z.object({
   note: z.string().trim().max(400).optional().default(""),
 });
 
+const adminModerateSchema = z
+  .object({
+    isFlagged: z.boolean().optional(),
+    adminNotes: z.string().trim().max(1000).optional(),
+    action: z.enum(["flag_only", "cancel_booking"]).optional().default("flag_only"),
+  })
+  .refine(
+    (v) =>
+      v.isFlagged !== undefined ||
+      v.adminNotes !== undefined ||
+      v.action === "cancel_booking",
+    { message: "Provide moderation details or action" }
+  );
+
 const VALID_PROGRESS_TRANSITIONS: Record<string, BookingStatus> = {
   Confirmed: "Preparation",
   Preparation: "In Progress",
@@ -565,6 +579,75 @@ router.patch(
     });
 
     return sendSuccess(res, booking, `Event status updated to ${status}`);
+  })
+);
+
+router.patch(
+  "/:id/admin-moderate",
+  requireAuth,
+  requireRoles("admin"),
+  validateRequest({ params: idParamSchema, body: adminModerateSchema }),
+  asyncHandler(async (req, res) => {
+    const { id } = req.validatedParams as z.infer<typeof idParamSchema>;
+    const { isFlagged, adminNotes, action } = req.body as z.infer<
+      typeof adminModerateSchema
+    >;
+
+    const booking = await BookingModel.findById(id);
+    if (!booking) {
+      throw new NotFoundError("Booking not found");
+    }
+
+    if (isFlagged !== undefined) {
+      booking.isFlagged = isFlagged;
+    }
+    if (adminNotes !== undefined) {
+      booking.adminNotes = adminNotes;
+    }
+
+    if (action === "cancel_booking") {
+      if (booking.paymentStatus === "Paid") {
+        throw new BadRequestError(
+          "Cannot cancel a booking that already has a verified Paid transaction"
+        );
+      }
+      booking.bookingStatus = "Cancelled";
+      booking.rejectionReason =
+        adminNotes || "Cancelled by platform administrator during compliance review.";
+      booking.statusHistory.push({
+        status: "Cancelled",
+        changedBy: new mongoose.Types.ObjectId(req.user!.id),
+        note: `Admin moderation: ${booking.rejectionReason}`,
+        changedAt: new Date(),
+      });
+
+      await Promise.all([
+        createNotification({
+          userId: booking.customer,
+          title: "Booking Cancelled by Administrator",
+          message: `Booking for "${booking.packageSnapshot.packageName}" was cancelled by CaterPro Compliance. Note: ${booking.rejectionReason}`,
+          notificationType: "BOOKING_CANCELLED",
+          relatedBookingId: booking._id,
+        }),
+        createNotification({
+          userId: booking.manager,
+          title: "Booking Cancelled by Administrator",
+          message: `Booking for "${booking.packageSnapshot.packageName}" was cancelled by CaterPro Compliance. Note: ${booking.rejectionReason}`,
+          notificationType: "BOOKING_CANCELLED",
+          relatedBookingId: booking._id,
+        }),
+      ]);
+    }
+
+    await booking.save();
+
+    return sendSuccess(
+      res,
+      booking,
+      action === "cancel_booking"
+        ? "Booking cancelled by administrator"
+        : "Booking moderation flags updated"
+    );
   })
 );
 
