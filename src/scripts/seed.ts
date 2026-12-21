@@ -52,11 +52,13 @@ async function seedDemoCatalog() {
     return user!;
   }
 
-  const [dhakaRoyalUser, mezbanHouseUser, customerUser] = await Promise.all([
-    ensureUser("Tariq Mahmud", "royal.kitchen@caterpro.demo", "+8801711000101", "manager"),
-    ensureUser("Nusrat Jahan", "mezban.heritage@caterpro.demo", "+8801711000202", "manager"),
-    ensureUser("Farhan Chowdhury", "farhan.guest@caterpro.demo", "+8801711000303", "customer"),
-  ]);
+  const [dhakaRoyalUser, mezbanHouseUser, saffronPlatterUser, customerUser] =
+    await Promise.all([
+      ensureUser("Tariq Mahmud", "royal.kitchen@caterpro.demo", "+8801711000101", "manager"),
+      ensureUser("Nusrat Jahan", "mezban.heritage@caterpro.demo", "+8801711000202", "manager"),
+      ensureUser("Sadia Rahman", "saffron.platter@caterpro.demo", "+8801711000404", "manager"),
+      ensureUser("Farhan Chowdhury", "farhan.guest@caterpro.demo", "+8801711000303", "customer"),
+    ]);
 
   let royalProfile = await ManagerProfileModel.findOne({ user: dhakaRoyalUser._id });
   if (!royalProfile) {
@@ -83,6 +85,21 @@ async function seedDemoCatalog() {
       contactNumber: "+8801711000202",
       address: "House 18, Road 11, Banani, Dhaka 1213",
       businessImage: "/images/catering/corporate-buffet.jpg",
+      approvalStatus: "Approved",
+      activeStatus: true,
+    });
+  }
+
+  let saffronProfile = await ManagerProfileModel.findOne({ user: saffronPlatterUser._id });
+  if (!saffronProfile) {
+    saffronProfile = await ManagerProfileModel.create({
+      user: saffronPlatterUser._id,
+      businessName: "Saffron & Platter Events",
+      businessDescription:
+        "Contemporary Dhaka event caterer crafting vibrant Gaye Holud platters, executive seminar lunch boxes, and live rooftop charcoal BBQ experiences.",
+      contactNumber: "+8801711000404",
+      address: "House 24, Road 9A, Dhanmondi, Dhaka 1209",
+      businessImage: "/images/catering/holud-feast.jpg",
       approvalStatus: "Approved",
       activeStatus: true,
     });
@@ -334,6 +351,199 @@ async function seedDemoCatalog() {
         },
       ],
     },
+    {
+      packageName: "Gaye Holud & Mehndi Festive Platter",
+      slug: "gaye-holud-mehndi-festive-platter",
+      categoryName: "Royal Weddings",
+      manager: saffronPlatterUser._id,
+      managerProfile: saffronProfile._id,
+      pricePerPerson: 720,
+      minimumGuests: 100,
+      featuredStatus: true,
+      packageImages: [
+        "/images/catering/holud-feast.jpg",
+        "/images/catering/royal-wedding.jpg",
+      ],
+      description:
+        "Vibrant pre-wedding feast crafted for Gaye Holud and Mehndi nights with saffron zafrani polao, creamy beef rezala, live puchka-chotpoti carts, and chilled mint borhani.",
+      additionalInfo:
+        "Includes brass serving bowls, floral marigold table styling, and dedicated live street-food attendants.",
+      includedMenuItems: [
+        {
+          name: "Saffron Zafrani Polao & Murgh Musallam",
+          image: "/images/catering/holud-feast.jpg",
+          description:
+            "Fragrant golden chinigura rice infused with saffron strands paired with slow-braised spiced chicken roast.",
+          foodCategory: "Main Course",
+        },
+        {
+          name: "Live Puchka, Chotpoti & Crispy Samosa Cart",
+          image: "/images/catering/social-feast.jpg",
+          description:
+            "Freshly filled crisp puchka shells with tamarind tok, spiced chickpea chotpoti, and flaky vegetable samosas.",
+          foodCategory: "Live Station",
+        },
+        {
+          name: "Creamy Beef Rezala & Butter Garlic Naan",
+          image: "/images/catering/mezban-feast.jpg",
+          description:
+            "Slow-cooked tender beef in white cashew, yogurt, and cardamom gravy served with warm tandoori naan.",
+          foodCategory: "Main Course",
+        },
+        {
+          name: "Roshmalai Shots & Spiced Mint Borhani",
+          image: "/images/catering/dessert-spread.jpg",
+          description:
+            "Chilled saffron milk roshmalai cups alongside house-churned mint and roasted cumin borhani.",
+          foodCategory: "Dessert & Beverage",
+        },
+      ],
+    },
+    {
+      packageName: "Corporate Conference Lunch & Seminar Box",
+      slug: "corporate-conference-lunch-seminar-box",
+      categoryName: "Corporate Events",
+      manager: saffronPlatterUser._id,
+      managerProfile: saffronProfile._id,
+      pricePerPerson: 420,
+      minimumGuests: 20,
+      featuredStatus: true,
+      packageImages: [
+        "/images/catering/corporate-lunch.jpg",
+        "/images/catering/corporate-buffet.jpg",
+      ],
+      description:
+        "Punctual, neatly portioned lunch spread designed for workshops, training seminars, and team offsites—available as either sleek executive bento boxes or compact table buffets.",
+      additionalInfo:
+        "Flexible morning/lunch delivery windows across Gulshan, Banani, Dhanmondi, and Motijheel with vegetarian swaps.",
+      includedMenuItems: [
+        {
+          name: "Lemon Herb Grilled Chicken & Basmati Fried Rice",
+          image: "/images/catering/corporate-lunch.jpg",
+          description:
+            "Rosemary-marinated grilled chicken breast sliced over cashew-studded fragrant basmati fried rice.",
+          foodCategory: "Main Course",
+        },
+        {
+          name: "Golden Prawn Tempura & Dipping Sauce",
+          image: "/images/catering/corporate-buffet.jpg",
+          description:
+            "Lightly battered crisp prawns served with sweet chili soy glaze.",
+          foodCategory: "Starter",
+        },
+        {
+          name: "Mediterranean Garden Salad",
+          image: "/images/catering/social-feast.jpg",
+          description:
+            "Cherry tomatoes, cucumber, Kalamata olives, and crumbled feta with lemon-oregano vinaigrette.",
+          foodCategory: "Salad",
+        },
+        {
+          name: "Mini Chocolate Éclair & Fresh Citrus Cooler",
+          image: "/images/catering/dessert-spread.jpg",
+          description:
+            "Choux pastry filled with vanilla cream topped with dark chocolate ganache, paired with chilled orange-lemon juice.",
+          foodCategory: "Dessert & Beverage",
+        },
+      ],
+    },
+    {
+      packageName: "Old Dhaka Kala Bhuna & Mezban Combo",
+      slug: "old-dhaka-kala-bhuna-mezban-combo",
+      categoryName: "Traditional Mezban",
+      manager: mezbanHouseUser._id,
+      managerProfile: mezbanProfile._id,
+      pricePerPerson: 780,
+      minimumGuests: 60,
+      featuredStatus: true,
+      packageImages: [
+        "/images/catering/kala-bhuna-feast.jpg",
+        "/images/catering/mezban-feast.jpg",
+      ],
+      description:
+        "A heritage pairing of dark caramelized Old Dhaka beef kala bhuna and aromatic morog polao, rounded out with smoky roasted eggplant bhorta, chana dal, and clay-pot baked doi.",
+      additionalInfo:
+        "Cooked over low flame in traditional copper degs using freshly ground heirloom garam masala.",
+      includedMenuItems: [
+        {
+          name: "Slow-Roasted Beef Kala Bhuna",
+          image: "/images/catering/kala-bhuna-feast.jpg",
+          description:
+            "Deeply caramelized boneless beef braised with mustard oil, fried onions, red chilies, and toasted whole spices.",
+          foodCategory: "Main Course",
+          additionalInfo: "Prepared fresh the morning of your event",
+        },
+        {
+          name: "Spiced Deshi Morog Polao",
+          image: "/images/catering/royal-wedding.jpg",
+          description:
+            "Aromatic kalijeera polao layered with tender yogurt-braised chicken and boiled egg.",
+          foodCategory: "Main Course",
+        },
+        {
+          name: "Smoked Eggplant Bhorta & Mezbani Chana Dal",
+          image: "/images/catering/mezban-feast.jpg",
+          description:
+            "Char-roasted brinjal mashed with green chilies and shallots alongside rich spiced Bengal gram dal.",
+          foodCategory: "Accompaniment",
+        },
+        {
+          name: "Clay-Pot Baked Doi & Saffron Borhani",
+          image: "/images/catering/dessert-spread.jpg",
+          description:
+            "Creamy caramelized sweet yogurt garnished with crushed pistachios.",
+          foodCategory: "Dessert",
+        },
+      ],
+    },
+    {
+      packageName: "Rooftop Live BBQ & Kebabs Night",
+      slug: "rooftop-live-bbq-kebabs-night",
+      categoryName: "Birthday & Social",
+      manager: saffronPlatterUser._id,
+      managerProfile: saffronProfile._id,
+      pricePerPerson: 620,
+      minimumGuests: 35,
+      featuredStatus: false,
+      packageImages: [
+        "/images/catering/bbq-live-station.jpg",
+        "/images/catering/social-feast.jpg",
+      ],
+      description:
+        "Sizzling evening charcoal grill setup ideal for terrace parties, reunions, and winter gatherings—featuring live skewered malai boti, beef seekh kebabs, garlic naan, and mint chutney.",
+      additionalInfo:
+        "Includes portable smokeless charcoal grill setup, 2 live grill chefs, and serving table linens.",
+      includedMenuItems: [
+        {
+          name: "Charcoal Chicken Malai Boti & Seekh Kebabs",
+          image: "/images/catering/bbq-live-station.jpg",
+          description:
+            "Smoky cream-marinated chicken cubes and minced spiced beef seekh skewers served straight off the coal grill.",
+          foodCategory: "Live Grill",
+        },
+        {
+          name: "Charred Peppers, Onions & Peri-Peri Wings",
+          image: "/images/catering/social-feast.jpg",
+          description:
+            "Blistered green chilies, sweet red onions, and tangy grilled chicken wings.",
+          foodCategory: "Starter",
+        },
+        {
+          name: "Brushed Butter Garlic Naan & Mint Chutney",
+          image: "/images/catering/kala-bhuna-feast.jpg",
+          description:
+            "Soft hand-stretched flatbread finished with garlic herb butter alongside fresh coriander-mint dip.",
+          foodCategory: "Bread & Dip",
+        },
+        {
+          name: "Warm Brownie Skewers & Tamarind Cooler",
+          image: "/images/catering/dessert-spread.jpg",
+          description:
+            "Fudge brownie bites paired with chilled spiced tamarind lemonade.",
+          foodCategory: "Dessert & Beverage",
+        },
+      ],
+    },
   ];
 
   for (const pkg of packageSpecs) {
@@ -359,7 +569,7 @@ async function seedDemoCatalog() {
   }
 
   console.info(
-    `[Seed] Completed demo catalog seed. Demo customer: ${customerUser.email}, managers: ${dhakaRoyalUser.email}, ${mezbanHouseUser.email}`
+    `[Seed] Completed demo catalog seed (${packageSpecs.length} packages across ${categories.size} categories). Demo customer: ${customerUser.email}, managers: ${dhakaRoyalUser.email}, ${mezbanHouseUser.email}, ${saffronPlatterUser.email}`
   );
 
   await disconnectDatabase();

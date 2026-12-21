@@ -15,7 +15,7 @@ Production REST API, authentication server, payment gateway verifier, analytics 
 - **Booking State Machine & Snapshots**: Server-calculated `totalBookingAmount = pricePerPerson * guestCount`, embedded menu/price snapshot, pending-only customer cancellation, and strict stage progression (`Confirmed -> Preparation -> In Progress -> Completed`).
 - **SSLCommerz Pay-After-Completion Payment Verification**: Prevents advance/duplicate payments, creates unique transaction IDs using authoritative database totals, verifies callbacks against SSLCommerz Order Validation API, and persists transaction history.
 - **MongoDB Aggregation Analytics**: Dedicated manager and admin KPI, monthly verified revenue, status distribution, and top-package pipelines.
-- **CaterPro Assistant (Gemini API)**: Server-only `@google/genai` (`gemini-3.8-flash`) integration grounded in live published MongoDB packages with strict server-side package ID filtering.
+- **CaterPro Assistant (Gemini API Free Tier)**: Server-only `@google/genai` (`GEMINI_MODEL`, defaulting to `gemini-3.5-flash-lite`) integration grounded in live published MongoDB packages with token caps, per-user rate limiting, HTTP 429 fallback handling, and strict server-side package ID filtering.
 - **In-App Notifications & Cloudinary Uploads**: Persistent event notifications and validated image uploads (`multer` + `cloudinary`).
 
 ## Technology Stack & Packages Used
@@ -69,6 +69,10 @@ npm test
 | `GOOGLE_CLIENT_ID` | Optional | Google OAuth 2.0 Client ID |
 | `GOOGLE_CLIENT_SECRET` | Optional | Google OAuth 2.0 Client Secret |
 | `GEMINI_API_KEY` | Yes (for AI) | Google Gemini API key (server-side only) |
+| `GEMINI_MODEL` | Optional | Free Tier Gemini model ID (default `gemini-3.5-flash-lite`; never auto-switches to paid models) |
+| `GEMINI_MAX_OUTPUT_TOKENS` | Optional | Output token cap per assistant reply (`64–1024`, default `450`) |
+| `GEMINI_RATE_LIMIT_PER_MIN` | Optional | Per-user/IP requests per minute cap (`1–60`, default `6`) |
+| `GEMINI_RATE_LIMIT_PER_DAY` | Optional | Per-user/IP requests per day cap (`1–500`, default `40`) |
 | `SSL_STORE_ID` | Yes (for Payments) | SSLCommerz Store ID (Sandbox or Live) |
 | `SSL_STORE_PASSWORD` | Yes (for Payments) | SSLCommerz Store Password |
 | `SSL_IS_SANDBOX` | Yes | `true` for SSLCommerz sandbox, `false` for live |
@@ -105,9 +109,10 @@ DEMO_USER_PASSWORD="YourDemoPassword123" npm run seed
 
 ## AI Integration (CaterPro Assistant)
 
-- Uses `@google/genai` (`gemini-3.8-flash`) exclusively on the server via `POST /api/ai/chat`.
+- Uses `@google/genai` exclusively on the server via `POST /api/ai/chat`, defaulting to `gemini-3.5-flash-lite` (configurable via `GEMINI_MODEL`) with zero automatic switching to paid models.
+- Enforces compact live catalog context, capped conversation history (4 messages), `max_output_tokens`, `store: false`, `retries: { strategy: "none" }`, per-user/IP minute & daily rate limits, and friendly HTTP 429 quota fallback responses.
 - Fetches live published `CateringPackage` records from approved, active managers (plus date-specific confirmed booking conflicts when an ISO date `YYYY-MM-DD` is provided).
-- Enforces JSON schema structured output and filters returned `recommendedPackageIds` strictly against real MongoDB documents so hallucinated packages or fabricated prices are never returned.
+- Enforces JSON schema structured output (validated with Zod) and filters/deduplicates returned `recommendedPackageIds` strictly against real MongoDB documents so hallucinated packages or fabricated prices are never returned.
 
 ## API Documentation
 
@@ -179,7 +184,7 @@ DEMO_USER_PASSWORD="YourDemoPassword123" npm run seed
 - `POST /api/reviews` *(Customer Owner of Completed + Paid booking)*
 - `GET /api/notifications`, `PATCH /api/notifications/read-all`, `PATCH /api/notifications/:id/read` *(Auth)*
 - `GET /api/analytics/customer` *(Auth)*, `GET /api/analytics/manager` *(Active Manager)*, `GET /api/analytics/admin` *(Admin)*
-- `POST /api/ai/chat` *(Rate-limited)* — Database-grounded Gemini 3.8 Flash assistant
+- `POST /api/ai/chat` *(Per-user/IP rate-limited)* — Database-grounded Gemini Free Tier assistant
 - `POST /api/uploads/image` *(Auth)* — Validated Cloudinary image upload
 
 ## Deployment Instructions (Render + MongoDB Atlas)

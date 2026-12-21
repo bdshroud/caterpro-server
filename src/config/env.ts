@@ -5,6 +5,15 @@ dotenv.config();
 
 const isTestEnv = process.env.NODE_ENV === "test";
 
+const optionalIntEnv = (min: number, max: number, fallback: number) =>
+  z.preprocess(
+    (v) =>
+      v === undefined || (typeof v === "string" && v.trim() === "")
+        ? undefined
+        : v,
+    z.coerce.number().int().min(min).max(max).default(fallback)
+  );
+
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(5000),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -41,6 +50,15 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().trim().optional().default(""),
   GOOGLE_CLIENT_SECRET: z.string().trim().optional().default(""),
   GEMINI_API_KEY: z.string().trim().optional().default(""),
+  GEMINI_MODEL: z
+    .string()
+    .trim()
+    .optional()
+    .default("gemini-3.5-flash-lite")
+    .transform((v) => v || "gemini-3.5-flash-lite"),
+  GEMINI_MAX_OUTPUT_TOKENS: optionalIntEnv(64, 1024, 450),
+  GEMINI_RATE_LIMIT_PER_MIN: optionalIntEnv(1, 60, 6),
+  GEMINI_RATE_LIMIT_PER_DAY: optionalIntEnv(1, 500, 40),
   SSL_STORE_ID: z.string().trim().optional().default(""),
   SSL_STORE_PASSWORD: z.string().trim().optional().default(""),
   SSL_IS_SANDBOX: z

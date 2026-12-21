@@ -6,7 +6,11 @@ import { createApp } from "../app.js";
 import { getAuth, initAuth } from "../config/auth.js";
 import { connectDatabase, disconnectDatabase } from "../config/database.js";
 import { env } from "../config/env.js";
-import { aiService } from "../modules/ai/ai.service.js";
+import {
+  aiService,
+  classifyGeminiError,
+  GEMINI_QUOTA_FALLBACK_MESSAGE,
+} from "../modules/ai/ai.service.js";
 import { BookingModel } from "../modules/bookings/booking.model.js";
 import { ManagerProfileModel } from "../modules/managers/manager.model.js";
 import { NotificationModel } from "../modules/notifications/notification.model.js";
@@ -736,6 +740,31 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
         .send({ message: "a" });
       expect(badAi.status).toBe(400);
 
+      // Token-saving validation caps: oversized message, history, and invalid calendar date
+      const tooLongMsg = await request(app)
+        .post("/api/ai/chat")
+        .send({ message: "a".repeat(601) });
+      expect(tooLongMsg.status).toBe(400);
+
+      const badDateAi = await request(app)
+        .post("/api/ai/chat")
+        .send({
+          message: "Suggest lunch for 40 guests",
+          preferences: { eventDate: "2026-02-31" },
+        });
+      expect(badDateAi.status).toBe(400);
+
+      const tooManyHistory = await request(app)
+        .post("/api/ai/chat")
+        .send({
+          message: "Suggest lunch for 40 guests",
+          history: Array.from({ length: 7 }, (_, i) => ({
+            role: i % 2 === 0 ? "user" : "assistant",
+            content: "sample turn",
+          })),
+        });
+      expect(tooManyHistory.status).toBe(400);
+
       (env as { GEMINI_API_KEY: string }).GEMINI_API_KEY = "";
       const missingKeyRes = await request(app)
         .post("/api/ai/chat")
@@ -743,13 +772,13 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
       expect(missingKeyRes.status).toBe(503);
       expect(missingKeyRes.body.error.code).toBe("AI_NOT_CONFIGURED");
 
-      // Grounding check: mock Gemini returning 1 real ID + 1 hallucinated ID
+      // Grounding check: mock Gemini returning 1 real ID duplicated + 1 hallucinated ID
       (env as { GEMINI_API_KEY: string }).GEMINI_API_KEY = "mock-gemini-key";
       const aiSpy = vi
         .spyOn(aiService, "generateRecommendation")
         .mockResolvedValueOnce({
           reply: "Executive Corporate Lunch fits your 40-guest budget.",
-          recommendedPackageIds: [package2Id, "000000000000000000000999"],
+          recommendedPackageIds: [package2Id, package2Id, "000000000000000000000999"],
           suggestedQuestions: ["Can I book this for next Friday?"],
         });
 
@@ -761,11 +790,82 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
         });
       expect(groundedRes.status).toBe(200);
       expect(aiSpy).toHaveBeenCalledTimes(1);
+      expect(aiSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          model: env.GEMINI_MODEL,
+          maxOutputTokens: env.GEMINI_MAX_OUTPUT_TOKENS,
+        })
+      );
       expect(groundedRes.body.data.recommendedPackages).toHaveLength(1);
       expect(groundedRes.body.data.recommendedPackages[0]._id).toBe(package2Id);
       expect(groundedRes.body.data.recommendedPackages[0].estimatedTotal).toBe(
         450 * 40
       );
+
+      // Quota/429 handling: returns 429 AI_QUOTA_EXCEEDED with Retry-After and friendly message
+      const quotaErr = Object.assign(
+        new Error("429 RESOURCE_EXHAUSTED: Quota exceeded. Retry in 25s."),
+        { status: 429 }
+      );
+      aiSpy.mockRejectedValueOnce(quotaErr);
+      const quotaRes = await request(app)
+        .post("/api/ai/chat")
+        .set("Authorization", `Bearer ${customer1.jwt}`)
+        .send({ message: "Suggest a wedding buffet for 100 guests" });
+      expect(quotaRes.status).toBe(429);
+      expect(quotaRes.body.error.code).toBe("AI_QUOTA_EXCEEDED");
+      expect(quotaRes.body.message).toBe(GEMINI_QUOTA_FALLBACK_MESSAGE);
+      expect(Number(quotaRes.headers["retry-after"])).toBeGreaterThanOrEqual(5);
+
+      // Model unavailable error does not silently switch models
+      const modelNotFoundErr = Object.assign(new Error("Model not found"), {
+        status: 404,
+      });
+      aiSpy.mockRejectedValueOnce(modelNotFoundErr);
+      const modelErrRes = await request(app)
+        .post("/api/ai/chat")
+        .set("Authorization", `Bearer ${customer1.jwt}`)
+        .send({ message: "Suggest a dinner package" });
+      expect(modelErrRes.status).toBe(503);
+      expect(modelErrRes.body.error.code).toBe("AI_MODEL_UNAVAILABLE");
+
+      // Secret redaction check in error classifier
+      const fakeSecret = "AIzaSyFAKEKEY1234567890123456789012345";
+      const classified = classifyGeminiError(
+        new Error(`Request failed for key ${fakeSecret}: 403 API_KEY_INVALID`),
+        fakeSecret
+      );
+      expect(classified.kind).toBe("AUTH_ERROR");
+      expect(classified.safeReason).not.toContain(fakeSecret);
+
+      // Per-user rate limiting check (using a fresh authenticated limit window of 2)
+      const prevPerMin = env.GEMINI_RATE_LIMIT_PER_MIN;
+      (env as { GEMINI_RATE_LIMIT_PER_MIN: number }).GEMINI_RATE_LIMIT_PER_MIN = 2;
+      aiSpy.mockResolvedValue({
+        reply: "Grounded reply",
+        recommendedPackageIds: [package2Id],
+        suggestedQuestions: [],
+      });
+      const r1 = await request(app)
+        .post("/api/ai/chat")
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({ message: "Menu options please?" });
+      const r2 = await request(app)
+        .post("/api/ai/chat")
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({ message: "What about pricing?" });
+      const r3 = await request(app)
+        .post("/api/ai/chat")
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({ message: "Any discounts?" });
+      (env as { GEMINI_RATE_LIMIT_PER_MIN: number }).GEMINI_RATE_LIMIT_PER_MIN =
+        prevPerMin;
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+      expect(r3.status).toBe(429);
+      expect(r3.body.error.code).toBe("RATE_LIMIT_EXCEEDED");
+
+      aiSpy.mockRestore();
 
       // Category delete protection when active packages exist
       const delCatBlocked = await request(app)
