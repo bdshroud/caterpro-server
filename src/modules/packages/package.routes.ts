@@ -67,7 +67,7 @@ const listPackagesQuerySchema = z.object({
     .optional()
     .default("newest"),
   page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(48).default(9),
+  limit: z.coerce.number().int().min(1).max(100).default(9),
 });
 
 const adminPackagesQuerySchema = listPackagesQuerySchema.extend({
