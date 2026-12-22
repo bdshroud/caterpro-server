@@ -629,6 +629,18 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
       );
       expect(rejectRes.body.data.reviewedBy).toBe(adminAgent.userId);
 
+      const customerAnalytics = await request(app)
+        .get("/api/analytics/customer")
+        .set("Authorization", `Bearer ${customer2.jwt}`);
+      expect(customerAnalytics.status).toBe(200);
+      expect(customerAnalytics.body.data.kpis.confirmedBookings).toBe(1);
+
+      const managerAnalytics = await request(app)
+        .get("/api/analytics/manager")
+        .set("Authorization", `Bearer ${manager2.jwt}`);
+      expect(managerAnalytics.status).toBe(200);
+      expect(managerAnalytics.body.data.kpis.confirmedBookings).toBe(1);
+
       const cancelCreate = await request(app)
         .post("/api/bookings")
         .set("Authorization", `Bearer ${customer1.jwt}`)
@@ -707,14 +719,24 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
         )
       );
 
-      const initRes = await request(app)
-        .post("/api/payments/initiate")
-        .set("Authorization", `Bearer ${customer1.jwt}`)
-        .send({ bookingId: booking1Id, totalAmount: 1 }); // tampered total ignored
+      const paymentAttempts = await Promise.all([
+        request(app)
+          .post("/api/payments/initiate")
+          .set("Authorization", `Bearer ${customer1.jwt}`)
+          .send({ bookingId: booking1Id, totalAmount: 1 }), // tampered total ignored
+        request(app)
+          .post("/api/payments/initiate")
+          .set("Authorization", `Bearer ${customer1.jwt}`)
+          .send({ bookingId: booking1Id, totalAmount: 1 }),
+      ]);
+      const initRes = paymentAttempts.find((res) => res.status === 201);
+      const duplicateInit = paymentAttempts.find((res) => res.status === 409);
 
-      expect(initRes.status).toBe(201);
-      expect(initRes.body.data.amount).toBe(102000);
-      tranId = initRes.body.data.transactionId as string;
+      expect(initRes).toBeTruthy();
+      expect(duplicateInit).toBeTruthy();
+      expect(initRes!.status).toBe(201);
+      expect(initRes!.body.data.amount).toBe(102000);
+      tranId = initRes!.body.data.transactionId as string;
       expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 

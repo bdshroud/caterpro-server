@@ -12,7 +12,7 @@ Production REST API, authentication server, payment gateway verifier, analytics 
 - **Cryptographic JWT Verification (`jose`)**: `requireAuth` validates JWT headers, `alg`, `kid`, signature, `exp`, `iss`, and `aud` against Better Auth's JWKS keys and resolves live user roles/status from MongoDB.
 - **Role-Based Access Control (RBAC) & Ownership**: Strict separation of `customer`, `manager` (must hold an `Approved` and `activeStatus: true` `ManagerProfile`), and `admin` roles.
 - **Dynamic Package Discovery**: Server-side search, category slug/ID filtering, min/max price filtering, sorting (`price_asc`, `price_desc`, `rating`, `newest`), and pagination.
-- **Booking State Machine & Snapshots**: Server-calculated `totalBookingAmount = pricePerPerson * guestCount`, embedded menu/price snapshot, pending-only customer cancellation, and strict stage progression (`Confirmed -> Preparation -> In Progress -> Completed`).
+- **Booking State Machine & Snapshots**: Server-calculated `totalBookingAmount = pricePerPerson * guestCount`, embedded menu/price snapshot, pending-only customer cancellation, admin approval/rejection, atomic manager/date conflict protection, and strict stage progression (`Approved -> Preparation -> In Progress -> Completed`).
 - **SSLCommerz Pay-After-Completion Payment Verification**: Prevents advance/duplicate payments, creates unique transaction IDs using authoritative database totals, verifies callbacks against SSLCommerz Order Validation API, and persists transaction history.
 - **MongoDB Aggregation Analytics**: Dedicated manager and admin KPI, monthly verified revenue, status distribution, and top-package pipelines.
 - **CaterPro Assistant (Gemini API Free Tier)**: Server-only `@google/genai` (`GEMINI_MODEL`, defaulting to `gemini-3.5-flash-lite`) integration grounded in live published MongoDB packages with token caps, per-user rate limiting, HTTP 429 fallback handling, and strict server-side package ID filtering.
@@ -166,8 +166,9 @@ DEMO_USER_PASSWORD="YourDemoPassword123" npm run seed
 - `GET /api/bookings` *(Admin)* — Filter all platform bookings (`search`, `managerId`, `bookingStatus`, `paymentStatus`, `dateFrom`, `dateTo`)
 - `GET /api/bookings/:id` *(Owner / Manager / Admin)* — Full booking details, payments, and review
 - `PATCH /api/bookings/:id/cancel` *(Customer Owner)* — Cancel `Pending` booking only
-- `PATCH /api/bookings/:id/decision` *(Assigned Manager)* — Accept (`Confirmed`) or `Rejected`
-- `PATCH /api/bookings/:id/status` *(Assigned Manager)* — Advance `Confirmed -> Preparation -> In Progress -> Completed`
+- `PATCH /api/bookings/:id/decision` *(Admin)* — Approve (`Approved`) or `Rejected`, with review metadata and conflict protection
+- `PATCH /api/bookings/:id/assign-manager` *(Admin)* — Assign or change the responsible approved/active manager
+- `PATCH /api/bookings/:id/status` *(Assigned Manager)* — Advance `Approved -> Preparation -> In Progress -> Completed`
 - `PATCH /api/bookings/:id/admin-moderate` *(Admin)* — Flag issues, save compliance notes, or cancel unpaid fraudulent bookings
 
 ### Payments (`/api/payments`)

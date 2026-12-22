@@ -102,10 +102,17 @@ paymentSchema.index({ booking: 1, createdAt: -1 });
 paymentSchema.index({ customer: 1, createdAt: -1 });
 paymentSchema.index({ manager: 1, transactionStatus: 1, createdAt: -1 });
 paymentSchema.index(
-  { booking: 1 },
+  { booking: 1, transactionStatus: 1 },
   {
     unique: true,
     partialFilterExpression: { transactionStatus: "Paid" },
+  }
+);
+paymentSchema.index(
+  { booking: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { transactionStatus: "Pending" },
   }
 );
 

@@ -188,7 +188,9 @@ router.post(
       checkedDateIso = start.toISOString().slice(0, 10);
 
       const confirmedOnDate = await BookingModel.find({
-        bookingStatus: { $in: ["Confirmed", "Preparation", "In Progress"] },
+        bookingStatus: {
+          $in: ["Approved", "Confirmed", "Preparation", "In Progress"],
+        },
         eventDate: { $gte: start, $lte: end },
       })
         .select("manager")

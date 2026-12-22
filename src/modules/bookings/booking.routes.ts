@@ -154,6 +154,28 @@ async function assertManagerDateAvailable(
   }
 }
 
+async function assertApprovedManager(managerId: string): Promise<void> {
+  const [user, profile] = await Promise.all([
+    UserModel.findById(managerId).select("role accountStatus").lean(),
+    ManagerProfileModel.findOne({ user: managerId })
+      .select("approvalStatus activeStatus")
+      .lean(),
+  ]);
+
+  if (
+    !user ||
+    user.role !== "manager" ||
+    user.accountStatus !== "Active" ||
+    !profile ||
+    profile.approvalStatus !== "Approved" ||
+    !profile.activeStatus
+  ) {
+    throw new BadRequestError(
+      "The assigned manager is not approved and active"
+    );
+  }
+}
+
 router.post(
   "/",
   requireAuth,
@@ -484,14 +506,31 @@ router.patch(
       );
     }
 
-    booking.bookingStatus = "Cancelled";
-    booking.statusHistory.push({
-      status: "Cancelled",
-      changedBy: new mongoose.Types.ObjectId(req.user!.id),
-      note: "Cancelled by customer while pending",
-      changedAt: new Date(),
-    });
-    await booking.save();
+    const updatedBooking = await BookingModel.findOneAndUpdate(
+      {
+        _id: id,
+        customer: req.user!.id,
+        bookingStatus: "Pending",
+      },
+      {
+        $set: { bookingStatus: "Cancelled" },
+        $push: {
+          statusHistory: {
+            status: "Cancelled",
+            changedBy: new mongoose.Types.ObjectId(req.user!.id),
+            note: "Cancelled by customer while pending",
+            changedAt: new Date(),
+          },
+        },
+      },
+      { returnDocument: "after", runValidators: true }
+    );
+
+    if (!updatedBooking) {
+      throw new BadRequestError(
+        "Booking was already processed by another request"
+      );
+    }
 
     await Promise.all([
       createNotification({
@@ -510,7 +549,11 @@ router.patch(
       }),
     ]);
 
-    return sendSuccess(res, booking, "Booking request cancelled successfully");
+    return sendSuccess(
+      res,
+      updatedBooking,
+      "Booking request cancelled successfully"
+    );
   })
 );
 
@@ -550,6 +593,7 @@ router.patch(
     try {
       if (isApproval) {
         const managerId = String(booking.manager);
+        await assertApprovedManager(managerId);
         await assertManagerDateAvailable(managerId, booking.eventDate, id);
         updatedBooking = await BookingModel.findOneAndUpdate(
           {
@@ -658,22 +702,13 @@ router.patch(
     const { id } = req.validatedParams as z.infer<typeof idParamSchema>;
     const { managerId } = req.body as z.infer<typeof assignManagerSchema>;
 
-    const [booking, managerProfile] = await Promise.all([
+    const [booking] = await Promise.all([
       BookingModel.findById(id),
-      ManagerProfileModel.findOne({
-        user: managerId,
-        approvalStatus: "Approved",
-        activeStatus: true,
-      }).lean(),
+      assertApprovedManager(managerId),
     ]);
 
     if (!booking) {
       throw new NotFoundError("Booking not found");
-    }
-    if (!managerProfile) {
-      throw new BadRequestError(
-        "The selected manager is not approved and active"
-      );
     }
     if (
       ["Rejected", "Cancelled", "Completed"].includes(booking.bookingStatus)

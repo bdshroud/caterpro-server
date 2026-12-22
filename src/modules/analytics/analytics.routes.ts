@@ -60,7 +60,9 @@ router.get(
         kpis: {
           totalBookings,
           pendingRequests: statusCounts.get("Pending") ?? 0,
-          confirmedBookings: statusCounts.get("Confirmed") ?? 0,
+          confirmedBookings:
+            (statusCounts.get("Approved") ?? 0) +
+            (statusCounts.get("Confirmed") ?? 0),
           completedEvents: statusCounts.get("Completed") ?? 0,
           totalAmountPaid: paidAgg[0]?.totalPaid ?? 0,
         },
@@ -170,7 +172,9 @@ router.get(
           totalPackages,
           totalBookings,
           bookingRequests: statusMap.get("Pending") ?? 0,
-          confirmedBookings: statusMap.get("Confirmed") ?? 0,
+          confirmedBookings:
+            (statusMap.get("Approved") ?? 0) +
+            (statusMap.get("Confirmed") ?? 0),
           completedEvents: statusMap.get("Completed") ?? 0,
           completedAwaitingPayment: awaitingPaymentCount,
           totalRevenueReceived: revenueAgg[0]?.totalRevenueReceived ?? 0,
