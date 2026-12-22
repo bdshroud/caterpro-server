@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import type { Db, MongoClient } from "mongodb";
 
 let isConnected = false;
+let connectPromise: Promise<{ client: MongoClient; db: Db }> | null = null;
 
 export async function connectDatabase(uri: string): Promise<{
   client: MongoClient;
@@ -16,17 +17,28 @@ export async function connectDatabase(uri: string): Promise<{
     return { client, db: client.db() };
   }
 
-  mongoose.set("strictQuery", true);
-  await mongoose.connect(uri, {
-    serverSelectionTimeoutMS: 10000,
-  });
+  if (!connectPromise) {
+    connectPromise = (async () => {
+      mongoose.set("strictQuery", true);
+      await mongoose.connect(uri, {
+        serverSelectionTimeoutMS: 10000,
+      });
 
-  isConnected = true;
-  const client = mongoose.connection.getClient() as unknown as MongoClient;
-  return { client, db: client.db() };
+      isConnected = true;
+      const client = mongoose.connection.getClient() as unknown as MongoClient;
+      return { client, db: client.db() };
+    })().catch((err) => {
+      connectPromise = null;
+      isConnected = false;
+      throw err;
+    });
+  }
+
+  return connectPromise;
 }
 
 export async function disconnectDatabase(): Promise<void> {
+  connectPromise = null;
   if (mongoose.connection.readyState !== 0) {
     await mongoose.disconnect();
   }

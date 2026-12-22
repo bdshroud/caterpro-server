@@ -1,13 +1,10 @@
 import { createApp } from "./app.js";
-import { initAuth } from "./config/auth.js";
-import { connectDatabase, disconnectDatabase } from "./config/database.js";
+import { disconnectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
-import { bootstrapAdmin } from "./services/adminBootstrap.js";
+import { ensureServerReady } from "./services/serverBootstrap.js";
 
 async function startServer() {
-  const { client, db } = await connectDatabase(env.MONGODB_URI);
-  initAuth(db, client);
-  await bootstrapAdmin();
+  await ensureServerReady();
 
   const app = createApp();
 
