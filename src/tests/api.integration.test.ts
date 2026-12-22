@@ -408,6 +408,12 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
       expect(sortDescRes.status).toBe(200);
       expect(sortDescRes.body.data[0].pricePerPerson).toBe(850);
       expect(sortDescRes.body.data[1].pricePerPerson).toBe(450);
+
+      const adminListRes = await request(app)
+        .get("/api/packages/admin/all?publishedStatus=all&limit=50")
+        .set("Authorization", `Bearer ${adminAgent.jwt}`);
+      expect(adminListRes.status).toBe(200);
+      expect(adminListRes.body.meta.limit).toBe(50);
     });
   });
 
@@ -520,6 +526,38 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
         .patch(`/api/bookings/${booking1Id}/cancel`)
         .set("Authorization", `Bearer ${customer1.jwt}`);
       expect(postConfirmCancel.status).toBe(400);
+    });
+
+    it("allows an administrator to approve a pending booking", async () => {
+      const createRes = await request(app)
+        .post("/api/bookings")
+        .set("Authorization", `Bearer ${customer2.jwt}`)
+        .send({
+          packageId: package1Id,
+          eventType: "Admin Approved Reception",
+          eventDate: futureDate,
+          eventLocation: "Uttara Convention Center, Dhaka",
+          guestCount: 120,
+        });
+      expect(createRes.status).toBe(201);
+
+      const bookingId = createRes.body.data._id as string;
+      const approveRes = await request(app)
+        .patch(`/api/bookings/${bookingId}/decision`)
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({ decision: "Confirmed" });
+
+      expect(approveRes.status).toBe(200);
+      expect(approveRes.body.data.bookingStatus).toBe("Confirmed");
+      expect(approveRes.body.data.statusHistory).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            status: "Confirmed",
+            changedBy: adminAgent.userId,
+            note: "Booking request approved by administrator",
+          }),
+        ])
+      );
     });
 
     it("enforces valid event progress transitions and prevents premature payment", async () => {

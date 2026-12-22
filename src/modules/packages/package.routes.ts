@@ -76,6 +76,7 @@ const adminPackagesQuerySchema = listPackagesQuerySchema.extend({
     .enum(["true", "false"])
     .optional()
     .transform((v) => v === "true"),
+  limit: z.coerce.number().int().min(1).max(50).default(9),
 });
 
 const idParamSchema = z.object({

@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import {
   requireActiveManager,
+  requireActiveManagerOrAdmin,
   requireAuth,
   requireRoles,
 } from "../../middleware/auth.js";
@@ -469,18 +470,19 @@ router.patch(
 router.patch(
   "/:id/decision",
   requireAuth,
-  requireActiveManager,
+  requireActiveManagerOrAdmin,
   validateRequest({ params: idParamSchema, body: decisionSchema }),
   asyncHandler(async (req, res) => {
     const { id } = req.validatedParams as z.infer<typeof idParamSchema>;
     const { decision, rejectionReason } = req.body as z.infer<typeof decisionSchema>;
+    const isAdmin = req.user!.role === "admin";
 
     const booking = await BookingModel.findById(id);
     if (!booking) {
       throw new NotFoundError("Booking not found");
     }
 
-    if (String(booking.manager) !== req.user!.id) {
+    if (!isAdmin && String(booking.manager) !== req.user!.id) {
       throw new ForbiddenError("You can only respond to bookings for your own packages");
     }
 
@@ -500,26 +502,55 @@ router.patch(
       changedBy: new mongoose.Types.ObjectId(req.user!.id),
       note:
         decision === "Confirmed"
-          ? "Booking request accepted by manager"
+          ? isAdmin
+            ? "Booking request approved by administrator"
+            : "Booking request accepted by manager"
           : booking.rejectionReason,
       changedAt: new Date(),
     });
     await booking.save();
 
-    await createNotification({
-      userId: booking.customer,
-      title:
-        decision === "Confirmed"
-          ? "Booking Request Accepted"
-          : "Booking Request Rejected",
-      message:
-        decision === "Confirmed"
-          ? `Great news! Your booking for "${booking.packageSnapshot.packageName}" has been confirmed by ${req.managerProfile!.businessName}.`
-          : `Your booking for "${booking.packageSnapshot.packageName}" was declined. Reason: ${booking.rejectionReason}`,
-      notificationType:
-        decision === "Confirmed" ? "BOOKING_ACCEPTED" : "BOOKING_REJECTED",
-      relatedBookingId: booking._id,
-    });
+    const approverLabel = isAdmin
+      ? "a CaterPro administrator"
+      : req.managerProfile!.businessName;
+
+    const notificationTasks = [
+      createNotification({
+        userId: booking.customer,
+        title:
+          decision === "Confirmed"
+            ? "Booking Request Accepted"
+            : "Booking Request Rejected",
+        message:
+          decision === "Confirmed"
+            ? `Great news! Your booking for "${booking.packageSnapshot.packageName}" has been confirmed by ${approverLabel}.`
+            : `Your booking for "${booking.packageSnapshot.packageName}" was declined. Reason: ${booking.rejectionReason}`,
+        notificationType:
+          decision === "Confirmed" ? "BOOKING_ACCEPTED" : "BOOKING_REJECTED",
+        relatedBookingId: booking._id,
+      }),
+    ];
+
+    if (isAdmin) {
+      notificationTasks.push(
+        createNotification({
+          userId: booking.manager,
+          title:
+            decision === "Confirmed"
+              ? "Booking Approved by Administrator"
+              : "Booking Rejected by Administrator",
+          message:
+            decision === "Confirmed"
+              ? `An administrator approved the pending booking for "${booking.packageSnapshot.packageName}".`
+              : `An administrator declined the pending booking for "${booking.packageSnapshot.packageName}". Reason: ${booking.rejectionReason}`,
+          notificationType:
+            decision === "Confirmed" ? "BOOKING_ACCEPTED" : "BOOKING_REJECTED",
+          relatedBookingId: booking._id,
+        })
+      );
+    }
+
+    await Promise.all(notificationTasks);
 
     return sendSuccess(
       res,

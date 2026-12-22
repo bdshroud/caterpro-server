@@ -125,6 +125,33 @@ export function requireMasterAdmin(
   next();
 }
 
+async function loadActiveManagerProfile(userId: string) {
+  const profile = await ManagerProfileModel.findOne({ user: userId }).lean();
+  if (!profile) {
+    throw new ForbiddenError("Manager business profile not found");
+  }
+
+  if (profile.approvalStatus !== "Approved") {
+    throw new ForbiddenError(
+      `Your manager application status is ${profile.approvalStatus}. Admin approval is required.`
+    );
+  }
+
+  if (!profile.activeStatus) {
+    throw new ForbiddenError(
+      "Your manager account is currently deactivated. Contact an administrator."
+    );
+  }
+
+  return {
+    id: String(profile._id),
+    user: String(profile.user),
+    businessName: profile.businessName,
+    approvalStatus: profile.approvalStatus,
+    activeStatus: profile.activeStatus,
+  };
+}
+
 export async function requireActiveManager(
   req: Request,
   _res: Response,
@@ -139,31 +166,33 @@ export async function requireActiveManager(
       throw new ForbiddenError("Manager role is required");
     }
 
-    const profile = await ManagerProfileModel.findOne({ user: req.user.id }).lean();
-    if (!profile) {
-      throw new ForbiddenError("Manager business profile not found");
+    req.managerProfile = await loadActiveManagerProfile(req.user.id);
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function requireActiveManagerOrAdmin(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.user) {
+      throw new UnauthorizedError("Authentication required");
     }
 
-    if (profile.approvalStatus !== "Approved") {
-      throw new ForbiddenError(
-        `Your manager application status is ${profile.approvalStatus}. Admin approval is required.`
-      );
+    if (req.user.role === "admin") {
+      next();
+      return;
     }
 
-    if (!profile.activeStatus) {
-      throw new ForbiddenError(
-        "Your manager account is currently deactivated. Contact an administrator."
-      );
+    if (req.user.role !== "manager") {
+      throw new ForbiddenError("Manager or admin role is required");
     }
 
-    req.managerProfile = {
-      id: String(profile._id),
-      user: String(profile.user),
-      businessName: profile.businessName,
-      approvalStatus: profile.approvalStatus,
-      activeStatus: profile.activeStatus,
-    };
-
+    req.managerProfile = await loadActiveManagerProfile(req.user.id);
     next();
   } catch (err) {
     next(err);
