@@ -148,6 +148,7 @@ export async function verifyAndFinalizeSslPayment(
             currency: validation.currency,
           },
         },
+        $unset: { activePaymentKey: 1 },
       }
     );
     throw new BadRequestError(
@@ -176,6 +177,7 @@ export async function verifyAndFinalizeSslPayment(
           risk_title: validation.risk_title,
         },
       },
+      $unset: { activePaymentKey: 1 },
     },
     { returnDocument: "after" }
   );
@@ -251,6 +253,16 @@ router.post(
       throw new ConflictError("A verified payment already exists for this booking");
     }
 
+    const alreadyPending = await PaymentModel.exists({
+      booking: booking._id,
+      transactionStatus: "Pending",
+    });
+    if (alreadyPending) {
+      throw new ConflictError(
+        "A pending payment session already exists for this booking"
+      );
+    }
+
     if (!isSslConfigured()) {
       throw new AppError(
         "SSLCommerz sandbox credentials (SSL_STORE_ID and SSL_STORE_PASSWORD) are not configured on the server. Payment session cannot be initiated without valid gateway credentials.",
@@ -277,6 +289,7 @@ router.post(
       paymentGateway: "SSLCommerz",
       paymentMethod: "Pending",
       transactionStatus: "Pending",
+      activePaymentKey: String(booking._id),
     });
 
     const callbackBase = `${env.BETTER_AUTH_URL}/api/payments/sslcommerz`;
@@ -422,7 +435,10 @@ async function handleSslFailureOrCancel(
   if (tranId) {
     const payment = await PaymentModel.findOneAndUpdate(
       { transactionId: tranId, transactionStatus: "Pending" },
-      { $set: { transactionStatus: kind } },
+      {
+        $set: { transactionStatus: kind },
+        $unset: { activePaymentKey: 1 },
+      },
       { returnDocument: "after" }
     );
 

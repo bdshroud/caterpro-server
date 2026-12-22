@@ -17,6 +17,7 @@ export interface IPayment extends Document {
   paymentGateway: string;
   paymentMethod: string;
   transactionStatus: TransactionStatus;
+  activePaymentKey?: string;
   gatewayTransactionRef: string;
   sessionKey: string;
   verificationDetails: Record<string, unknown> | null;
@@ -74,6 +75,11 @@ const paymentSchema = new Schema<IPayment>(
       default: "Pending",
       required: true,
     },
+    activePaymentKey: {
+      type: String,
+      default: undefined,
+      trim: true,
+    },
     gatewayTransactionRef: {
       type: String,
       default: "",
@@ -109,10 +115,10 @@ paymentSchema.index(
   }
 );
 paymentSchema.index(
-  { booking: 1 },
+  { activePaymentKey: 1 },
   {
     unique: true,
-    partialFilterExpression: { transactionStatus: "Pending" },
+    partialFilterExpression: { activePaymentKey: { $exists: true } },
   }
 );
 
