@@ -1,8 +1,8 @@
 import { toNodeHandler } from "better-auth/node";
 import cors from "cors";
 import express from "express";
-import rateLimit from "express-rate-limit";
-import helmet from "helmet";
+import * as rateLimitModule from "express-rate-limit";
+import * as helmetModule from "helmet";
 import morgan from "morgan";
 import { getAuth } from "./config/auth.js";
 import { env } from "./config/env.js";
@@ -15,7 +15,7 @@ export function createApp() {
   app.set("trust proxy", 1);
 
   app.use(
-    helmet({
+    helmetModule.default({
       crossOriginResourcePolicy: { policy: "cross-origin" },
     })
   );
@@ -41,7 +41,7 @@ export function createApp() {
   if (env.NODE_ENV !== "test") {
     app.use(
       "/api",
-      rateLimit({
+      rateLimitModule.default({
         windowMs: 15 * 60 * 1000,
         max: 400,
         standardHeaders: true,
