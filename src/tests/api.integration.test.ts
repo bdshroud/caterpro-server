@@ -513,13 +513,22 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
       expect(cancelRes.status).toBe(200);
       expect(cancelRes.body.data.bookingStatus).toBe("Cancelled");
 
-      // Manager1 accepts booking1
-      const acceptRes = await request(app)
+      // Manager cannot approve booking requests
+      const managerDecision = await request(app)
         .patch(`/api/bookings/${booking1Id}/decision`)
         .set("Authorization", `Bearer ${manager1.jwt}`)
-        .send({ decision: "Confirmed" });
+        .send({ decision: "Approved" });
+      expect(managerDecision.status).toBe(403);
+
+      // Admin approves booking1
+      const acceptRes = await request(app)
+        .patch(`/api/bookings/${booking1Id}/decision`)
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({ decision: "Approved" });
       expect(acceptRes.status).toBe(200);
-      expect(acceptRes.body.data.bookingStatus).toBe("Confirmed");
+      expect(acceptRes.body.data.bookingStatus).toBe("Approved");
+      expect(acceptRes.body.data.reviewedBy).toBe(adminAgent.userId);
+      expect(acceptRes.body.data.reviewedAt).toBeTruthy();
 
       // Customer1 cannot cancel once confirmed
       const postConfirmCancel = await request(app)
@@ -528,7 +537,7 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
       expect(postConfirmCancel.status).toBe(400);
     });
 
-    it("allows an administrator to approve a pending booking", async () => {
+    it("allows administrator assignment, approval, rejection, and conflict protection", async () => {
       const createRes = await request(app)
         .post("/api/bookings")
         .set("Authorization", `Bearer ${customer2.jwt}`)
@@ -542,22 +551,111 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
       expect(createRes.status).toBe(201);
 
       const bookingId = createRes.body.data._id as string;
+      const assignRes = await request(app)
+        .patch(`/api/bookings/${bookingId}/assign-manager`)
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({ managerId: manager2.userId });
+      expect(assignRes.status).toBe(200);
+      expect(assignRes.body.data.manager).toBe(manager2.userId);
+
+      const wrongManagerRead = await request(app)
+        .get(`/api/bookings/${bookingId}`)
+        .set("Authorization", `Bearer ${manager1.jwt}`);
+      expect(wrongManagerRead.status).toBe(403);
+
+      const assignedManagerRead = await request(app)
+        .get(`/api/bookings/${bookingId}`)
+        .set("Authorization", `Bearer ${manager2.jwt}`);
+      expect(assignedManagerRead.status).toBe(200);
+
       const approveRes = await request(app)
         .patch(`/api/bookings/${bookingId}/decision`)
         .set("Authorization", `Bearer ${adminAgent.jwt}`)
-        .send({ decision: "Confirmed" });
+        .send({ decision: "Approved" });
 
       expect(approveRes.status).toBe(200);
-      expect(approveRes.body.data.bookingStatus).toBe("Confirmed");
+      expect(approveRes.body.data.bookingStatus).toBe("Approved");
       expect(approveRes.body.data.statusHistory).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            status: "Confirmed",
+            status: "Approved",
             changedBy: adminAgent.userId,
             note: "Booking request approved by administrator",
           }),
         ])
       );
+
+      const conflictCreate = await request(app)
+        .post("/api/bookings")
+        .set("Authorization", `Bearer ${customer1.jwt}`)
+        .send({
+          packageId: package2Id,
+          eventType: "Conflicting Reception",
+          eventDate: futureDate,
+          eventLocation: "Banani Convention Center, Dhaka",
+          guestCount: 30,
+        });
+      expect(conflictCreate.status).toBe(201);
+
+      const conflictApprove = await request(app)
+        .patch(`/api/bookings/${conflictCreate.body.data._id}/decision`)
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({ decision: "Approved" });
+      expect(conflictApprove.status).toBe(409);
+
+      const rejectCreate = await request(app)
+        .post("/api/bookings")
+        .set("Authorization", `Bearer ${customer2.jwt}`)
+        .send({
+          packageId: package1Id,
+          eventType: "Rejected Reception",
+          eventDate: new Date(Date.now() + 9 * 24 * 60 * 60 * 1000).toISOString(),
+          eventLocation: "Gulshan Convention Center, Dhaka",
+          guestCount: 120,
+        });
+      expect(rejectCreate.status).toBe(201);
+
+      const rejectRes = await request(app)
+        .patch(`/api/bookings/${rejectCreate.body.data._id}/decision`)
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({
+          decision: "Rejected",
+          rejectionReason: "Kitchen capacity is unavailable.",
+        });
+      expect(rejectRes.status).toBe(200);
+      expect(rejectRes.body.data.bookingStatus).toBe("Rejected");
+      expect(rejectRes.body.data.rejectionReason).toBe(
+        "Kitchen capacity is unavailable."
+      );
+      expect(rejectRes.body.data.reviewedBy).toBe(adminAgent.userId);
+
+      const cancelCreate = await request(app)
+        .post("/api/bookings")
+        .set("Authorization", `Bearer ${customer1.jwt}`)
+        .send({
+          packageId: package1Id,
+          eventType: "Admin Cancelled Reception",
+          eventDate: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString(),
+          eventLocation: "Mirpur Convention Center, Dhaka",
+          guestCount: 120,
+        });
+      expect(cancelCreate.status).toBe(201);
+
+      const cancelApprove = await request(app)
+        .patch(`/api/bookings/${cancelCreate.body.data._id}/decision`)
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({ decision: "Approved" });
+      expect(cancelApprove.status).toBe(200);
+
+      const cancelApproved = await request(app)
+        .patch(`/api/bookings/${cancelCreate.body.data._id}/admin-moderate`)
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({
+          action: "cancel_booking",
+          adminNotes: "Event cancelled by administrator",
+        });
+      expect(cancelApproved.status).toBe(200);
+      expect(cancelApproved.body.data.bookingStatus).toBe("Cancelled");
     });
 
     it("enforces valid event progress transitions and prevents premature payment", async () => {
@@ -575,7 +673,7 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
         .send({ status: "Completed" });
       expect(skipStep.status).toBe(400);
 
-      // Valid progression: Confirmed -> Preparation -> In Progress -> Completed
+      // Valid progression: Approved -> Preparation -> In Progress -> Completed
       for (const status of ["Preparation", "In Progress", "Completed"]) {
         const stepRes = await request(app)
           .patch(`/api/bookings/${booking1Id}/status`)

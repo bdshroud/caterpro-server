@@ -3,7 +3,6 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import {
   requireActiveManager,
-  requireActiveManagerOrAdmin,
   requireAuth,
   requireRoles,
 } from "../../middleware/auth.js";
@@ -11,6 +10,7 @@ import { validateRequest } from "../../middleware/validate.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import {
   BadRequestError,
+  ConflictError,
   ForbiddenError,
   NotFoundError,
 } from "../../utils/errors.js";
@@ -48,6 +48,7 @@ const listBookingsQuerySchema = z.object({
   bookingStatus: z
     .enum([
       "Pending",
+      "Approved",
       "Confirmed",
       "Preparation",
       "In Progress",
@@ -78,7 +79,7 @@ const idParamSchema = z.object({
 });
 
 const decisionSchema = z.object({
-  decision: z.enum(["Confirmed", "Rejected"]),
+  decision: z.enum(["Approved", "Confirmed", "Rejected"]),
   rejectionReason: z.string().trim().max(500).optional().default(""),
 });
 
@@ -101,11 +102,57 @@ const adminModerateSchema = z
     { message: "Provide moderation details or action" }
   );
 
+const assignManagerSchema = z.object({
+  managerId: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid manager ID"),
+});
+
 const VALID_PROGRESS_TRANSITIONS: Record<string, BookingStatus> = {
+  Approved: "Preparation",
   Confirmed: "Preparation",
   Preparation: "In Progress",
   "In Progress": "Completed",
 };
+
+function getApprovalKey(managerId: string, eventDate: Date): string {
+  return `${managerId}:${eventDate.toISOString().slice(0, 10)}`;
+}
+
+function isDuplicateKeyError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code?: unknown }).code === 11000
+  );
+}
+
+async function assertManagerDateAvailable(
+  managerId: string,
+  eventDate: Date,
+  excludeBookingId?: string
+) {
+  const start = new Date(eventDate);
+  start.setUTCHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+
+  const filter: Record<string, unknown> = {
+    manager: new mongoose.Types.ObjectId(managerId),
+    eventDate: { $gte: start, $lt: end },
+    bookingStatus: {
+      $in: ["Approved", "Confirmed", "Preparation", "In Progress", "Completed"],
+    },
+  };
+  if (excludeBookingId) {
+    filter._id = { $ne: new mongoose.Types.ObjectId(excludeBookingId) };
+  }
+
+  if (await BookingModel.exists(filter)) {
+    throw new ConflictError(
+      "This manager already has an approved booking for the selected event date"
+    );
+  }
+}
 
 router.post(
   "/",
@@ -470,20 +517,14 @@ router.patch(
 router.patch(
   "/:id/decision",
   requireAuth,
-  requireActiveManagerOrAdmin,
+  requireRoles("admin"),
   validateRequest({ params: idParamSchema, body: decisionSchema }),
   asyncHandler(async (req, res) => {
     const { id } = req.validatedParams as z.infer<typeof idParamSchema>;
     const { decision, rejectionReason } = req.body as z.infer<typeof decisionSchema>;
-    const isAdmin = req.user!.role === "admin";
-
     const booking = await BookingModel.findById(id);
     if (!booking) {
       throw new NotFoundError("Booking not found");
-    }
-
-    if (!isAdmin && String(booking.manager) !== req.user!.id) {
-      throw new ForbiddenError("You can only respond to bookings for your own packages");
     }
 
     if (booking.bookingStatus !== "Pending") {
@@ -492,71 +533,234 @@ router.patch(
       );
     }
 
-    booking.bookingStatus = decision;
-    if (decision === "Rejected") {
-      booking.rejectionReason =
-        rejectionReason || "Unable to accommodate this booking date.";
-    }
-    booking.statusHistory.push({
+    const isApproval = decision !== "Rejected";
+    const changedBy = new mongoose.Types.ObjectId(req.user!.id);
+    const changedAt = new Date();
+    const statusHistory = {
       status: decision,
-      changedBy: new mongoose.Types.ObjectId(req.user!.id),
+      changedBy,
       note:
-        decision === "Confirmed"
-          ? isAdmin
-            ? "Booking request approved by administrator"
-            : "Booking request accepted by manager"
-          : booking.rejectionReason,
-      changedAt: new Date(),
-    });
-    await booking.save();
+        decision === "Approved" || decision === "Confirmed"
+          ? "Booking request approved by administrator"
+          : rejectionReason || "Unable to accommodate this booking date.",
+      changedAt,
+    };
 
-    const approverLabel = isAdmin
-      ? "a CaterPro administrator"
-      : req.managerProfile!.businessName;
+    let updatedBooking;
+    try {
+      if (isApproval) {
+        const managerId = String(booking.manager);
+        await assertManagerDateAvailable(managerId, booking.eventDate, id);
+        updatedBooking = await BookingModel.findOneAndUpdate(
+          {
+            _id: id,
+            bookingStatus: "Pending",
+            manager: booking.manager,
+          },
+          {
+            $set: {
+              bookingStatus: decision,
+              reviewedBy: changedBy,
+              reviewedAt: changedAt,
+              rejectionReason: "",
+              approvalKey: getApprovalKey(managerId, booking.eventDate),
+            },
+            $push: { statusHistory },
+          },
+          { returnDocument: "after", runValidators: true }
+        );
+      } else {
+        updatedBooking = await BookingModel.findOneAndUpdate(
+          {
+            _id: id,
+            bookingStatus: "Pending",
+            manager: booking.manager,
+          },
+          {
+            $set: {
+              bookingStatus: "Rejected",
+              reviewedBy: changedBy,
+              reviewedAt: changedAt,
+              rejectionReason:
+                rejectionReason || "Unable to accommodate this booking date.",
+            },
+            $unset: { approvalKey: 1 },
+            $push: { statusHistory },
+          },
+          { returnDocument: "after", runValidators: true }
+        );
+      }
+    } catch (err) {
+      if (isDuplicateKeyError(err)) {
+        throw new ConflictError(
+          "This manager already has an approved booking for the selected event date"
+        );
+      }
+      throw err;
+    }
+
+    if (!updatedBooking) {
+      throw new BadRequestError(
+        "Booking was already processed or changed by another request"
+      );
+    }
 
     const notificationTasks = [
       createNotification({
         userId: booking.customer,
         title:
-          decision === "Confirmed"
+          isApproval
             ? "Booking Request Accepted"
             : "Booking Request Rejected",
         message:
-          decision === "Confirmed"
-            ? `Great news! Your booking for "${booking.packageSnapshot.packageName}" has been confirmed by ${approverLabel}.`
-            : `Your booking for "${booking.packageSnapshot.packageName}" was declined. Reason: ${booking.rejectionReason}`,
+          isApproval
+            ? `Great news! Your booking for "${booking.packageSnapshot.packageName}" has been approved by a CaterPro administrator.`
+            : `Your booking for "${booking.packageSnapshot.packageName}" was declined. Reason: ${updatedBooking.rejectionReason}`,
         notificationType:
-          decision === "Confirmed" ? "BOOKING_ACCEPTED" : "BOOKING_REJECTED",
+          isApproval ? "BOOKING_ACCEPTED" : "BOOKING_REJECTED",
         relatedBookingId: booking._id,
       }),
     ];
 
-    if (isAdmin) {
-      notificationTasks.push(
-        createNotification({
-          userId: booking.manager,
-          title:
-            decision === "Confirmed"
-              ? "Booking Approved by Administrator"
-              : "Booking Rejected by Administrator",
-          message:
-            decision === "Confirmed"
-              ? `An administrator approved the pending booking for "${booking.packageSnapshot.packageName}".`
-              : `An administrator declined the pending booking for "${booking.packageSnapshot.packageName}". Reason: ${booking.rejectionReason}`,
-          notificationType:
-            decision === "Confirmed" ? "BOOKING_ACCEPTED" : "BOOKING_REJECTED",
-          relatedBookingId: booking._id,
-        })
-      );
-    }
+    notificationTasks.push(
+      createNotification({
+        userId: booking.manager,
+        title:
+          isApproval
+            ? "Booking Approved by Administrator"
+            : "Booking Rejected by Administrator",
+        message:
+          isApproval
+            ? `An administrator approved the pending booking for "${booking.packageSnapshot.packageName}".`
+            : `An administrator declined the pending booking for "${booking.packageSnapshot.packageName}". Reason: ${updatedBooking.rejectionReason}`,
+        notificationType:
+          isApproval ? "BOOKING_ACCEPTED" : "BOOKING_REJECTED",
+        relatedBookingId: booking._id,
+      })
+    );
 
     await Promise.all(notificationTasks);
 
     return sendSuccess(
       res,
-      booking,
+      updatedBooking,
       `Booking ${decision.toLowerCase()} successfully`
     );
+  })
+);
+
+router.patch(
+  "/:id/assign-manager",
+  requireAuth,
+  requireRoles("admin"),
+  validateRequest({ params: idParamSchema, body: assignManagerSchema }),
+  asyncHandler(async (req, res) => {
+    const { id } = req.validatedParams as z.infer<typeof idParamSchema>;
+    const { managerId } = req.body as z.infer<typeof assignManagerSchema>;
+
+    const [booking, managerProfile] = await Promise.all([
+      BookingModel.findById(id),
+      ManagerProfileModel.findOne({
+        user: managerId,
+        approvalStatus: "Approved",
+        activeStatus: true,
+      }).lean(),
+    ]);
+
+    if (!booking) {
+      throw new NotFoundError("Booking not found");
+    }
+    if (!managerProfile) {
+      throw new BadRequestError(
+        "The selected manager is not approved and active"
+      );
+    }
+    if (
+      ["Rejected", "Cancelled", "Completed"].includes(booking.bookingStatus)
+    ) {
+      throw new BadRequestError(
+        `Cannot reassign a ${booking.bookingStatus.toLowerCase()} booking`
+      );
+    }
+
+    const currentManagerId = String(booking.manager);
+    if (currentManagerId === managerId) {
+      return sendSuccess(res, booking, "Booking manager is already assigned");
+    }
+
+    const activeStatus = ["Approved", "Confirmed", "Preparation", "In Progress"].includes(
+      booking.bookingStatus
+    );
+    if (activeStatus) {
+      await assertManagerDateAvailable(managerId, booking.eventDate, id);
+    }
+
+    const changedBy = new mongoose.Types.ObjectId(req.user!.id);
+    const changedAt = new Date();
+    const update: Record<string, unknown> = {
+      $set: { manager: new mongoose.Types.ObjectId(managerId) },
+      $push: {
+        managerHistory: {
+          manager: new mongoose.Types.ObjectId(managerId),
+          changedBy,
+          note: `Responsible manager changed from ${currentManagerId}`,
+          changedAt,
+        },
+      },
+    };
+    if (activeStatus) {
+      (update.$set as Record<string, unknown>).approvalKey = getApprovalKey(
+        managerId,
+        booking.eventDate
+      );
+    } else {
+      update.$unset = { approvalKey: 1 };
+    }
+
+    let updatedBooking;
+    try {
+      updatedBooking = await BookingModel.findOneAndUpdate(
+        {
+          _id: id,
+          manager: booking.manager,
+          bookingStatus: booking.bookingStatus,
+        },
+        update,
+        { returnDocument: "after", runValidators: true }
+      );
+    } catch (err) {
+      if (isDuplicateKeyError(err)) {
+        throw new ConflictError(
+          "This manager already has an approved booking for the selected event date"
+        );
+      }
+      throw err;
+    }
+
+    if (!updatedBooking) {
+      throw new BadRequestError(
+        "Booking was changed by another request. Refresh and try again."
+      );
+    }
+
+    await Promise.all([
+      createNotification({
+        userId: managerId,
+        title: "Booking Assigned by Administrator",
+        message: `An administrator assigned "${booking.packageSnapshot.packageName}" to you for ${booking.eventDate.toDateString()}.`,
+        notificationType: "SYSTEM",
+        relatedBookingId: booking._id,
+      }),
+      createNotification({
+        userId: booking.customer,
+        title: "Booking Manager Updated",
+        message: `The responsible manager for "${booking.packageSnapshot.packageName}" has been updated by an administrator.`,
+        notificationType: "SYSTEM",
+        relatedBookingId: booking._id,
+      }),
+    ]);
+
+    return sendSuccess(res, updatedBooking, "Booking manager assigned successfully");
   })
 );
 
@@ -642,6 +846,15 @@ router.patch(
           "Cannot cancel a booking that already has a verified Paid transaction"
         );
       }
+      if (
+        !["Approved", "Confirmed", "Preparation"].includes(
+          booking.bookingStatus
+        )
+      ) {
+        throw new BadRequestError(
+          "Only approved bookings can be cancelled by an administrator"
+        );
+      }
       booking.bookingStatus = "Cancelled";
       booking.rejectionReason =
         adminNotes || "Cancelled by platform administrator during compliance review.";
@@ -651,6 +864,7 @@ router.patch(
         note: `Admin moderation: ${booking.rejectionReason}`,
         changedAt: new Date(),
       });
+      booking.set("approvalKey", undefined);
 
       await Promise.all([
         createNotification({

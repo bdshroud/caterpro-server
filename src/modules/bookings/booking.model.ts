@@ -3,6 +3,7 @@ import { menuItemSchema, type IMenuItem } from "../packages/package.model.js";
 
 export type BookingStatus =
   | "Pending"
+  | "Approved"
   | "Confirmed"
   | "Preparation"
   | "In Progress"
@@ -31,6 +32,13 @@ export interface IBookingStatusHistory {
   changedAt: Date;
 }
 
+export interface IBookingManagerHistory {
+  manager: Types.ObjectId;
+  changedBy: Types.ObjectId;
+  note?: string;
+  changedAt: Date;
+}
+
 export interface IBooking extends Document {
   customer: Types.ObjectId;
   manager: Types.ObjectId;
@@ -46,9 +54,13 @@ export interface IBooking extends Document {
   bookingStatus: BookingStatus;
   paymentStatus: PaymentStatus;
   rejectionReason: string;
+  reviewedBy?: Types.ObjectId;
+  reviewedAt?: Date;
+  approvalKey?: string;
   isFlagged: boolean;
   adminNotes: string;
   statusHistory: IBookingStatusHistory[];
+  managerHistory: IBookingManagerHistory[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -74,6 +86,7 @@ const bookingStatusHistorySchema = new Schema<IBookingStatusHistory>(
       type: String,
       enum: [
         "Pending",
+        "Approved",
         "Confirmed",
         "Preparation",
         "In Progress",
@@ -81,6 +94,24 @@ const bookingStatusHistorySchema = new Schema<IBookingStatusHistory>(
         "Rejected",
         "Cancelled",
       ],
+      required: true,
+    },
+    changedBy: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
+    note: { type: String, default: "" },
+    changedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
+const bookingManagerHistorySchema = new Schema<IBookingManagerHistory>(
+  {
+    manager: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
       required: true,
     },
     changedBy: {
@@ -156,6 +187,7 @@ const bookingSchema = new Schema<IBooking>(
       type: String,
       enum: [
         "Pending",
+        "Approved",
         "Confirmed",
         "Preparation",
         "In Progress",
@@ -178,6 +210,17 @@ const bookingSchema = new Schema<IBooking>(
       trim: true,
       maxlength: 500,
     },
+    reviewedBy: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+    },
+    reviewedAt: {
+      type: Date,
+    },
+    approvalKey: {
+      type: String,
+      default: undefined,
+    },
     isFlagged: {
       type: Boolean,
       default: false,
@@ -193,6 +236,10 @@ const bookingSchema = new Schema<IBooking>(
       type: [bookingStatusHistorySchema],
       default: [],
     },
+    managerHistory: {
+      type: [bookingManagerHistorySchema],
+      default: [],
+    },
   },
   {
     timestamps: true,
@@ -203,6 +250,10 @@ bookingSchema.index({ customer: 1, createdAt: -1 });
 bookingSchema.index({ manager: 1, bookingStatus: 1, eventDate: 1 });
 bookingSchema.index({ bookingStatus: 1, paymentStatus: 1 });
 bookingSchema.index({ eventDate: 1 });
+bookingSchema.index(
+  { approvalKey: 1 },
+  { unique: true, sparse: true }
+);
 
 export const BookingModel: Model<IBooking> =
   mongoose.models.Booking ||
