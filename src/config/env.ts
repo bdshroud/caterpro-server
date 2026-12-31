@@ -4,6 +4,7 @@ import { z } from "zod";
 dotenv.config();
 
 const isTestEnv = process.env.NODE_ENV === "test";
+const isProdEnv = process.env.NODE_ENV === "production";
 
 const optionalIntEnv = (min: number, max: number, fallback: number) =>
   z.preprocess(
@@ -22,6 +23,27 @@ const envSchema = z.object({
     .trim()
     .url()
     .default("http://localhost:3000"),
+  TRUSTED_ORIGINS: z
+    .string()
+    .trim()
+    .optional()
+    .default("")
+    .refine(
+      (value) =>
+        value
+          .split(",")
+          .map((origin) => origin.trim())
+          .filter(Boolean)
+          .every((origin) => {
+            try {
+              new URL(origin);
+              return true;
+            } catch {
+              return false;
+            }
+          }),
+      "TRUSTED_ORIGINS must be a comma-separated list of valid URLs"
+    ),
   MONGODB_URI: isTestEnv
     ? z.string().optional().default("")
     : z.string().trim().min(1, "MONGODB_URI is required"),
@@ -47,6 +69,10 @@ const envSchema = z.object({
     .trim()
     .url()
     .default("http://localhost:5000"),
+  AUTH_COOKIE_SAME_SITE: z
+    .enum(["lax", "strict", "none"])
+    .optional()
+    .default("none"),
   GOOGLE_CLIENT_ID: z.string().trim().optional().default(""),
   GOOGLE_CLIENT_SECRET: z.string().trim().optional().default(""),
   GEMINI_API_KEY: z.string().trim().optional().default(""),
@@ -96,3 +122,26 @@ if (!parsed.success) {
 
 export const env = parsed.data;
 export type Env = typeof env;
+
+const localFrontendOrigins = [
+  "http://localhost:3000",
+  "http://localhost:5173",
+  "http://127.0.0.1:3000",
+  "http://127.0.0.1:5173",
+];
+
+export const trustedOrigins = Array.from(
+  new Set(
+    [
+      env.CLIENT_URL,
+      env.BETTER_AUTH_URL,
+      ...localFrontendOrigins,
+      ...env.TRUSTED_ORIGINS.split(",")
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    ].map((origin) => origin.replace(/\/+$/, ""))
+  )
+);
+
+export const authCookieSameSite =
+  isProdEnv ? env.AUTH_COOKIE_SAME_SITE : "lax";

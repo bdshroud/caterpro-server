@@ -3,7 +3,7 @@ import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { jwt } from "better-auth/plugins";
 import { APIError } from "better-auth/api";
 import type { Db, MongoClient } from "mongodb";
-import { env } from "./env.js";
+import { authCookieSameSite, env, trustedOrigins } from "./env.js";
 import { UserModel } from "../modules/users/user.model.js";
 
 function createAuthInstance(db: Db, client: MongoClient) {
@@ -14,7 +14,7 @@ function createAuthInstance(db: Db, client: MongoClient) {
     appName: "CaterPro",
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
-    trustedOrigins: [env.CLIENT_URL, env.BETTER_AUTH_URL],
+    trustedOrigins,
     database: mongodbAdapter(db, {
       client,
       transaction: env.MONGODB_USE_TRANSACTIONS,
@@ -100,7 +100,7 @@ function createAuthInstance(db: Db, client: MongoClient) {
       defaultCookieAttributes: {
         httpOnly: true,
         secure: isProd,
-        sameSite: isProd ? "none" : "lax",
+        sameSite: authCookieSameSite,
       },
     },
     plugins: [

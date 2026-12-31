@@ -15,12 +15,16 @@ services:
         value: "true"
       - key: CLIENT_URL
         sync: false
+      - key: TRUSTED_ORIGINS
+        sync: false
       - key: MONGODB_URI
         sync: false
       - key: BETTER_AUTH_SECRET
         sync: false
       - key: BETTER_AUTH_URL
         sync: false
+      - key: AUTH_COOKIE_SAME_SITE
+        value: none
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET

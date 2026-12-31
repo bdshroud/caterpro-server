@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import mongoose from "mongoose";
 import { verifyBetterAuthJwt } from "../services/jwtVerifier.js";
 import { UserModel } from "../modules/users/user.model.js";
 import { ManagerProfileModel } from "../modules/managers/manager.model.js";
@@ -24,6 +25,9 @@ export async function requireAuth(
     }
 
     const payload = await verifyBetterAuthJwt(token);
+    if (!mongoose.isValidObjectId(payload.sub)) {
+      throw new UnauthorizedError("Invalid authenticated user identifier");
+    }
     const user = await UserModel.findById(payload.sub).lean();
 
     if (!user) {
@@ -40,9 +44,9 @@ export async function requireAuth(
       email: user.email,
       image: user.image ?? null,
       phone: user.phone ?? null,
-      role: user.role,
+      role: user.role ?? "customer",
       isMasterAdmin: Boolean(user.isMasterAdmin),
-      accountStatus: user.accountStatus,
+      accountStatus: user.accountStatus ?? "Active",
     };
 
     next();
@@ -64,6 +68,10 @@ export async function optionalAuth(
 
   try {
     const payload = await verifyBetterAuthJwt(token);
+    if (!mongoose.isValidObjectId(payload.sub)) {
+      next();
+      return;
+    }
     const user = await UserModel.findById(payload.sub).lean();
     if (user && user.accountStatus === "Active") {
       req.user = {
@@ -72,9 +80,9 @@ export async function optionalAuth(
         email: user.email,
         image: user.image ?? null,
         phone: user.phone ?? null,
-        role: user.role,
+        role: user.role ?? "customer",
         isMasterAdmin: Boolean(user.isMasterAdmin),
-        accountStatus: user.accountStatus,
+        accountStatus: user.accountStatus ?? "Active",
       };
     }
   } catch {

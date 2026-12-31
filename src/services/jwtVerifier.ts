@@ -33,7 +33,12 @@ async function loadJwks(forceRefresh = false): Promise<JSONWebKeySet> {
     return cachedJwks.keySet;
   }
 
-  const keySet = await getAuth().api.getJwks();
+  let keySet: JSONWebKeySet;
+  try {
+    keySet = await getAuth().api.getJwks();
+  } catch {
+    throw new UnauthorizedError("Authentication signing keys are unavailable");
+  }
   if (!keySet || !Array.isArray(keySet.keys) || keySet.keys.length === 0) {
     throw new UnauthorizedError("Authentication signing keys are unavailable");
   }

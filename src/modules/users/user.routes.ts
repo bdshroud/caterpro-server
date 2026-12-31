@@ -79,22 +79,32 @@ router.get(
       throw new NotFoundError("User not found");
     }
 
+    const role = user.role ?? "customer";
+    const status = user.accountStatus ?? "Active";
+    const currentUser = {
+      id: String(user._id),
+      name: user.name,
+      email: user.email,
+      image: user.image ?? null,
+      phone: user.phone ?? null,
+      role,
+      status,
+      accountStatus: status,
+      isMasterAdmin: Boolean(user.isMasterAdmin),
+      wishlist: (user.wishlist || []).map((id) => String(id)),
+      createdAt: user.createdAt,
+    };
+
     return sendSuccess(
       res,
       {
-        user: {
-          id: String(user._id),
-          name: user.name,
-          email: user.email,
-          image: user.image ?? null,
-          phone: user.phone ?? null,
-          role: user.role,
-          isMasterAdmin: Boolean(user.isMasterAdmin),
-          accountStatus: user.accountStatus,
-          wishlist: (user.wishlist || []).map((id) => String(id)),
-          createdAt: user.createdAt,
-        },
+        user: currentUser,
         managerProfile: managerProfile ?? null,
+        id: currentUser.id,
+        email: currentUser.email,
+        name: currentUser.name,
+        role: currentUser.role,
+        status: currentUser.status,
       },
       "Current user profile retrieved"
     );

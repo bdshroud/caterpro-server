@@ -5,7 +5,7 @@ import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import morgan from "morgan";
 import { getAuth } from "./config/auth.js";
-import { env } from "./config/env.js";
+import { env, trustedOrigins } from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import apiRoutes from "./routes/index.js";
 import { ensureServerReady } from "./services/serverBootstrap.js";
@@ -27,7 +27,9 @@ export function createApp(options?: CreateAppOptions) {
 
   app.use(
     cors({
-      origin: [env.CLIENT_URL],
+      origin(origin, callback) {
+        callback(null, !origin || trustedOrigins.includes(origin));
+      },
       credentials: true,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization"],

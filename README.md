@@ -63,9 +63,11 @@ npm test
 | `PORT` | Yes | Server port (default `5000`) |
 | `NODE_ENV` | Yes | `development`, `test`, or `production` |
 | `CLIENT_URL` | Yes | Exact frontend origin (e.g. `https://caterpro.vercel.app`) |
+| `TRUSTED_ORIGINS` | Yes (production) | Comma-separated additional frontend origins, including every production frontend URL |
 | `MONGODB_URI` | Yes | MongoDB Atlas connection string |
 | `BETTER_AUTH_SECRET` | Yes | Cryptographic secret (minimum 32 characters) |
 | `BETTER_AUTH_URL` | Yes | Public URL of this server (e.g. `https://caterpro-api.onrender.com`) |
+| `AUTH_COOKIE_SAME_SITE` | Optional | `none` for cross-site HTTPS frontend/API, or `lax` for same-origin proxy setups (default `none` in production) |
 | `GOOGLE_CLIENT_ID` | Optional | Google OAuth 2.0 Client ID |
 | `GOOGLE_CLIENT_SECRET` | Optional | Google OAuth 2.0 Client Secret |
 | `GEMINI_API_KEY` | Yes (for AI) | Google Gemini API key (server-side only) |
