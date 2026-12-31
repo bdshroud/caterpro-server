@@ -130,11 +130,15 @@ const localFrontendOrigins = [
   "http://127.0.0.1:5173",
 ];
 
+const productionFrontendOrigin =
+  "https://caterpro-client-one.vercel.app";
+
 export const trustedOrigins = Array.from(
   new Set(
     [
       env.CLIENT_URL,
       env.BETTER_AUTH_URL,
+      productionFrontendOrigin,
       ...localFrontendOrigins,
       ...env.TRUSTED_ORIGINS.split(",")
         .map((origin) => origin.trim())

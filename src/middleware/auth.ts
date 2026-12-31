@@ -1,5 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
+import type { IncomingHttpHeaders } from "node:http";
 import mongoose from "mongoose";
+import { getAuth } from "../config/auth.js";
 import { verifyBetterAuthJwt } from "../services/jwtVerifier.js";
 import { UserModel } from "../modules/users/user.model.js";
 import { ManagerProfileModel } from "../modules/managers/manager.model.js";
@@ -13,6 +15,18 @@ function extractBearerToken(req: Request): string | null {
   return match ? match[1].trim() : null;
 }
 
+function toWebHeaders(headers: IncomingHttpHeaders): Headers {
+  const webHeaders = new Headers();
+  for (const [name, value] of Object.entries(headers)) {
+    if (Array.isArray(value)) {
+      webHeaders.set(name, value.join(", "));
+    } else if (value !== undefined) {
+      webHeaders.set(name, value);
+    }
+  }
+  return webHeaders;
+}
+
 export async function requireAuth(
   req: Request,
   _res: Response,
@@ -20,15 +34,28 @@ export async function requireAuth(
 ): Promise<void> {
   try {
     const token = extractBearerToken(req);
-    if (!token) {
-      throw new UnauthorizedError("Authentication token is required");
+    let userId: string;
+
+    if (token) {
+      const payload = await verifyBetterAuthJwt(token);
+      if (!mongoose.isValidObjectId(payload.sub)) {
+        throw new UnauthorizedError("Invalid authenticated user identifier");
+      }
+      userId = payload.sub;
+    } else {
+      const session = await getAuth().api.getSession({
+        headers: toWebHeaders(req.headers),
+      });
+      if (!session?.session.userId) {
+        throw new UnauthorizedError("Authentication token is required");
+      }
+      userId = session.session.userId;
     }
 
-    const payload = await verifyBetterAuthJwt(token);
-    if (!mongoose.isValidObjectId(payload.sub)) {
+    if (!mongoose.isValidObjectId(userId)) {
       throw new UnauthorizedError("Invalid authenticated user identifier");
     }
-    const user = await UserModel.findById(payload.sub).lean();
+    const user = await UserModel.findById(userId).lean();
 
     if (!user) {
       throw new UnauthorizedError("Authenticated user account no longer exists");

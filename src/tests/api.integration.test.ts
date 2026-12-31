@@ -138,6 +138,12 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
       expect(meRes.status).toBe(200);
       expect(meRes.body.data.user.role).toBe("customer");
       expect(meRes.body.data.user.accountStatus).toBe("Active");
+
+      const cookieMeRes = await request(app)
+        .get("/api/users/me")
+        .set("Cookie", customer1.cookie);
+      expect(cookieMeRes.status).toBe(200);
+      expect(cookieMeRes.body.data.user.id).toBe(customer1.userId);
     });
 
     it("rejects duplicate email registration", async () => {
