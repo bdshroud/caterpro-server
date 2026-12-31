@@ -13,6 +13,7 @@ function createAuthInstance(db: Db, client: MongoClient) {
   return betterAuth({
     appName: "CaterPro",
     baseURL: env.BETTER_AUTH_URL,
+    basePath: "/api/auth",
     secret: env.BETTER_AUTH_SECRET,
     trustedOrigins,
     database: mongodbAdapter(db, {

@@ -341,6 +341,29 @@ describe("CaterPro Full-Stack API Integration Tests", () => {
       expect(cat2.status).toBe(201);
       categoryCorporateId = cat2.body.data._id as string;
 
+      const deactivateCat = await request(app)
+        .patch(`/api/categories/${categoryWeddingId}`)
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({ activeStatus: false });
+      expect(deactivateCat.status).toBe(200);
+
+      const cookieAdminCategories = await request(app)
+        .get("/api/categories?includeInactive=true")
+        .set("Cookie", adminAgent.cookie);
+      expect(cookieAdminCategories.status).toBe(200);
+      expect(
+        cookieAdminCategories.body.data.some(
+          (category: { _id: string }) =>
+            category._id === categoryWeddingId
+        )
+      ).toBe(true);
+
+      const reactivateCat = await request(app)
+        .patch(`/api/categories/${categoryWeddingId}`)
+        .set("Authorization", `Bearer ${adminAgent.jwt}`)
+        .send({ activeStatus: true });
+      expect(reactivateCat.status).toBe(200);
+
       const pkg1Res = await request(app)
         .post("/api/packages")
         .set("Authorization", `Bearer ${manager1.jwt}`)

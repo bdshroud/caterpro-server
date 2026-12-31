@@ -27,6 +27,13 @@ function toWebHeaders(headers: IncomingHttpHeaders): Headers {
   return webHeaders;
 }
 
+async function getSessionUserId(req: Request): Promise<string | null> {
+  const session = await getAuth().api.getSession({
+    headers: toWebHeaders(req.headers),
+  });
+  return session?.session.userId ?? null;
+}
+
 export async function requireAuth(
   req: Request,
   _res: Response,
@@ -43,13 +50,11 @@ export async function requireAuth(
       }
       userId = payload.sub;
     } else {
-      const session = await getAuth().api.getSession({
-        headers: toWebHeaders(req.headers),
-      });
-      if (!session?.session.userId) {
+      const sessionUserId = await getSessionUserId(req);
+      if (!sessionUserId) {
         throw new UnauthorizedError("Authentication token is required");
       }
-      userId = session.session.userId;
+      userId = sessionUserId;
     }
 
     if (!mongoose.isValidObjectId(userId)) {
@@ -88,18 +93,24 @@ export async function optionalAuth(
   next: NextFunction
 ): Promise<void> {
   const token = extractBearerToken(req);
-  if (!token) {
-    next();
-    return;
-  }
 
   try {
-    const payload = await verifyBetterAuthJwt(token);
-    if (!mongoose.isValidObjectId(payload.sub)) {
+    let userId: string | null = null;
+    if (token) {
+      const payload = await verifyBetterAuthJwt(token);
+      if (mongoose.isValidObjectId(payload.sub)) {
+        userId = payload.sub;
+      }
+    } else {
+      userId = await getSessionUserId(req);
+    }
+
+    if (!userId) {
       next();
       return;
     }
-    const user = await UserModel.findById(payload.sub).lean();
+
+    const user = await UserModel.findById(userId).lean();
     if (user && user.accountStatus === "Active") {
       req.user = {
         id: String(user._id),
